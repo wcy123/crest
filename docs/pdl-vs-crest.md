@@ -40,10 +40,19 @@ Method:
   Every output block below was produced by running the program.
 - A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of section 8 with one command.
 
-Code blocks are labelled. **PDL** is PDLL, the PDL IR that `mlir-pdll` writes from it, or MLIR's own PDL code. **CREST** is the Scheme
-DSL; a snippet whose lines look like `%c = arith.constant ...` is the body of a
-[`begin-mlir-code`](manual.md#5-begin-mlir-code) form without the wrapper. **MLIR** is the textual
-[generic form](https://mlir.llvm.org/docs/LangRef/#operations), shown as reference.
+Every code block starts with a comment that names its language:
+
+| Comment | Language |
+|---|---|
+| `// PDLL` | [PDLL](https://mlir.llvm.org/docs/PDLL/), the PDL front end |
+| `// PDL IR`, `// PDL interpreter IR` | the `pdl` and `pdl_interp` dialects, in MLIR's textual form |
+| `// MLIR generic form` | MLIR's [generic textual form](https://mlir.llvm.org/docs/LangRef/#operations) |
+| `// C++`, `// TableGen (ODS)` | as named |
+| `;; CREST (Scheme)` | Scheme code of the CREST DSL |
+| `;; CREST op-forms` | lines like `%c = arith.constant ...`: the body of a [`begin-mlir-code`](manual.md#5-begin-mlir-code) form without the wrapper. They are read by the DSL's macros and are not Scheme expressions by themselves |
+| `# pseudo-code` | not a language |
+
+A block with no comment is program output; the text above it names the program.
 
 ## Analysis
 
@@ -54,14 +63,15 @@ DSL; a snippet whose lines look like `%c = arith.constant ...` is the body of a
 Ch5 does not lower `toy.print`, but its operand changes from a tensor to a `memref`, so the op must be made again with the converted
 operand. The conversion target marks `toy.print` legal only when its operand is not a tensor.
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 Pattern PrintOpLowering => replace op<toy.print>(input: Value)
                            with op<toy.print>(convertValue(input));
 ```
 
-**PDL: the pass builds its pattern set once**
+**The pass builds its pattern set once**
 ```cpp
+// C++
 RewritePatternSet patternList(context);
 patternList.add<AddOpLowering, ConstantOpLowering, FuncOpLowering,
                 MulOpLowering, TransposeOpLowering>(context);
@@ -70,8 +80,8 @@ populateGeneratedPDLLPatterns(patternList, PDLConversionConfig(/*converter=*/nul
 patterns = std::move(patternList);          // a FrozenRewritePatternSet
 ```
 
-**CREST**
 ```scheme
+;; CREST (Scheme)
 (define-conversion-pattern (%%print-lower! op operands-ref rw tc)
   :if-match
     toy.print (%in)
@@ -120,6 +130,7 @@ Consequences:
 What the driver does for one `toy.print`:
 
 ```
+# pseudo-code
 legalize(toy.print %t):                          # %t is a tensor, already replaced by a memref
   bytecode.match(op)                             # runs on the original op: input is %t
   bytecode.rewrite(rewriter, match):
@@ -145,8 +156,8 @@ CREST uses public MLIR API only. It depends on the shape of the public `Conversi
 
 The same ops in the generic form, in PDLL and in CREST.
 
-**MLIR**
 ```mlir
+// MLIR generic form
 %c = "arith.constant"() <{value = 42 : index}> : () -> index
 %r = "arith.cmpi"(%a, %b) <{predicate = 2 : i64}> : (i32, i32) -> i1
 "scf.for"(%lb, %ub, %st) ({
@@ -155,22 +166,25 @@ The same ops in the generic form, in PDLL and in CREST.
 }) : (index, index, index) -> ()
 ```
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 op<arith.constant> {value = attr<"42 : index">} -> (type<"index">)
 op<arith.cmpi>(a, b) {predicate = attr<"2 : i64">} -> (type<"i1">)
 // scf.for: no spelling, PDLL has no syntax for a region (section 4.2)
 ```
 
-**PDL: the PDL IR that `mlir-pdll` writes for `arith.cmpi`**
+**The PDL IR that `mlir-pdll` writes for `arith.cmpi`**
 ```mlir
+// PDL IR (pdl dialect, MLIR textual form)
 %4 = attribute = 2 : i64
 %5 = type : i1
 %6 = operation "arith.cmpi"(%0, %1 : !pdl.value, !pdl.value) {"predicate" = %4} -> (%5 : !pdl.type)
 ```
 
-**CREST** (the `scf.for` is shortened from the Ch6 lowering of `toy.print`)
+The `scf.for` in the CREST block is shortened from the Ch6 lowering of `toy.print`.
+
 ```scheme
+;; CREST op-forms (the body of a begin-mlir-code form)
 %c = arith.constant () (value : 42 :index) -> idx    ; idx: a Scheme variable whose value is an mlir::Type
 %r = arith.cmpi (%a %b) (predicate : 2 :i64) -> bool-ty
 scf.for (lb ub st)
@@ -215,8 +229,8 @@ op is built (section 6).
 
 **Attributes in a created op.** PDL has three sources of an attribute:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 // 1. a constant, written as text
 Pattern => replace op<foo.a> with op<foo.b> {value = attr<"42 : index">};
 
@@ -232,8 +246,8 @@ A `pdl.attribute` holds an `mlir::Attribute`, but a constant (source 1) is text 
 parsed by `mlir-pdll` when it compiles the file. The stock `mlir-pdll` parses it in a context with no dialect registered, and its
 code generator loads only the PDL dialect. A constant can therefore only be a builtin attribute. Twenty were tried:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 // accepted: builtin attributes (14 tried)
 attr<"42 : i64">    attr<"1.5e+00 : f32">    attr<"\"text\"">    attr<"[1, 2, 3]">    attr<"{a = 1 : i32}">
 attr<"array<i32: 1, 2>">    attr<"dense<[1, 2]> : tensor<2xi32>">    attr<"affine_map<(d0) -> (d0 + 1)>">
@@ -252,7 +266,7 @@ builtin attribute works.
 
 `mlir-pdll` parses the string as a separate source, so an error is located inside the string, which is reported as the file name:
 
-**PDL: errors of `mlir-pdll`**
+**Output of `mlir-pdll`**
 ```
 attr<"42 :: index">                 loc("42 :: index":1:5): error: expected non-function type
 attr<"#llvm.linkage<external>">     loc("#llvm.linkage<external>":1:7): error: #"llvm"<"linkage<external>"> : 'none' attribute created with unregistered dialect. If this is intended, ...
@@ -262,8 +276,8 @@ type<"indx">                        loc("indx":1:1): error: expected non-functio
 In CREST an attribute is a Scheme expression that returns an `mlir::Attribute`, or a shorthand such as `(value : 42 :index)`
 ([manual: attributes](manual.md#attributes)). An attribute with no shorthand can be written as text with `mlir::parseAttribute`:
 
-**CREST**
 ```scheme
+;; CREST op-forms (the body of a begin-mlir-code form)
 llvm.func ()
   (sym_name : "printf" :string)
   (function_type : (mlir::TypeAttr::get fnty))
@@ -280,8 +294,8 @@ PDL: not possible. The `pdl.rewrite` op is allowed only inside `pdl.pattern` (`H
 rewrites must be defined within the `rewrite` section of the pattern". A named `Rewrite` function can be called only from such a
 section:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 Rewrite BuildFooOp(value: Value) -> Op {
   return op<my_dialect.foo>(value);
 }
@@ -293,8 +307,8 @@ Pattern {
 CREST: possible. `begin-mlir-code` works wherever a builder is installed ([manual: supplying the builder](manual.md#supplying-the-builder)).
 The Toy front end uses it with no pattern anywhere:
 
-**CREST**
 ```scheme
+;; CREST (Scheme)
 (define (%%mlir-gen-literal expr)
   (let* ([loc   (%%loc (literal-expr:loc expr))]
          [dims  (literal-expr:dims expr)]
@@ -315,16 +329,16 @@ PDL cannot add a region. `pdl.operation`, the op that creates an op, has operand
 region. No other op of the `pdl` dialect makes or moves a region. A pattern that creates an op whose ODS has a region compiles, and
 the new op has no body:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 // my.loop has `region SizedRegion<1>:$body` in ODS. The new my.loop gets no body:
 Pattern => replace op<my.loop>(x: Value) with op<my.loop>(x);
 ```
 
 In the Toy Ch5 build, an `affine.for` created with all its attributes and no region is rejected by the verifier:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 Pattern MakeLoop with benefit(10) => replace op<toy.print>(input: Value)
     with op<affine.for> {lowerBoundMap = attr<"affine_map<() -> (0)>">,
                          upperBoundMap = attr<"affine_map<() -> (4)>">,
@@ -332,7 +346,7 @@ Pattern MakeLoop with benefit(10) => replace op<toy.print>(input: Value)
                          operandSegmentSizes = attr<"array<i32: 0, 0, 0>">};
 ```
 
-**PDL: output of `toyc-ch5` (exit status 4)**
+**Output of `toyc-ch5` (exit status 4)**
 ```
 <input>:3:3: error: 'affine.for' op requires one region
 <input>:3:3: note: see current operation: "affine.for"() <{lowerBoundMap = affine_map<() -> (0)>, operandSegmentSizes = array<i32: 0, 0, 0>, step = 1 : index, upperBoundMap = affine_map<() -> (4)>}> : () -> ()
@@ -343,8 +357,8 @@ An op with a region is created by a native C++ rewrite that the pattern calls (`
 CREST writes one brace for each region, `^label` for a block, block arguments (written, or a computed list), and `:move-region` to
 keep an existing body ([manual: regions](manual.md#regions)):
 
-**CREST**
 ```scheme
+;; CREST op-forms (the body of a begin-mlir-code form)
 op = scf.if (%cond)
      { a = my.compute_a (%x) -> !i32
        scf.yield (%a) }
@@ -361,8 +375,9 @@ Limit: CREST has no syntax to branch from one block to another (`cf.br () ^exit`
 
 #### 4.3 Optional and variadic operands in a match
 
-**Both: the ODS definition (the shape of `hip.dequantize_linear`)**
+**The ODS definition of an op with a required, an optional and a variadic operand (the shape of `hip.dequantize_linear`)**
 ```tablegen
+// TableGen (ODS)
 def DQOp : My_Op<"dq", [AttrSizedOperandSegments]> {
   let arguments = (ins AnyType:$x, Optional<AnyType>:$zp, Variadic<AnyType>:$rest);
   let results = (outs AnyType:$out);
@@ -371,8 +386,8 @@ def DQOp : My_Op<"dq", [AttrSizedOperandSegments]> {
 
 In PDL the groups come from the ODS definition, so `mlir-pdll` must know the op:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 op<my.dq>(x: Value, zp: ValueRange, rest: ValueRange)    // compiles: zp is a range of 0 or 1
 op<my.dq>(x: Value, zp: Value,      rest: ValueRange)    // compiles: zp must have exactly one value
 op<my.dq>(x: Value, rest: ValueRange)                    // error: invalid number of operand groups for `my.dq`; expected 3, but got 2
@@ -386,8 +401,8 @@ In CREST, `(:optional ...)` and `(:variadic ...)` go in the operand list. The op
 need to be registered (the hip-fusion tests run with `-allow-unregistered-dialect`). See
 [manual: optional operands](manual.md#optional-operands) and [variadic operands](manual.md#variadic-operands).
 
-**CREST**
 ```scheme
+;; CREST op-forms (the body of a begin-mlir-code form)
 %dq = hip.dequantize_linear (%ctx %x %scale (:optional %zp) %init)
 :then-let ([zp (if (unbound-value? %zp) 0 (extract-zp %zp))])      ; absent: %zp is the absent value
 
@@ -399,8 +414,9 @@ need to be registered (the hip-fusion tests run with `-allow-unregistered-dialec
 
 **PDL: logic that PDLL cannot say is C++.** A native constraint or rewrite can carry its C++ body inside the `.pdll`:
 
-**PDL: PDLL, with C++ inside `[{ }]`**
+**A native constraint and rewrite with C++ inside `[{ }]`**
 ```pdll
+// PDLL
 Constraint HasEvenK(op: Op) [{
   auto i = op->getAttrOfType<mlir::IntegerAttr>("k");
   return mlir::success(i && i.getInt() % 2 == 0);
@@ -417,8 +433,9 @@ Pattern Even {
 
 `mlir-pdll -x=cpp` copies each body into a static function and registers it in the constructor of the generated pattern:
 
-**PDL: what `mlir-pdll -x=cpp` writes (shortened)**
+**What `mlir-pdll -x=cpp` writes (shortened)**
 ```cpp
+// C++
 static ::llvm::LogicalResult HasEvenKPDLFn(::mlir::PatternRewriter &rewriter, ::mlir::Operation * op) { ... }
 static ::mlir::Operation * MakeDonePDLFn(::mlir::PatternRewriter &rewriter, ::mlir::Operation * op) { ... }
   ...
@@ -432,8 +449,8 @@ under the same name (section 6 shows a mismatch). In both forms the logic is C++
 **PDL: sharing.** `Constraint` and `Rewrite` functions can be used by many patterns. A pattern takes no parameter and PDLL has no
 macro, so N similar patterns are written N times, or the `.pdll` is generated by another program:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 Pattern P(x: Attr) => replace op<demo.a> -> (t: Type) with op<demo.done> -> (t);   // error: expected `{` or `=>` to start pattern body
 #define P(n) Pattern n => replace op<demo.a> -> (t: Type) with op<demo.done> -> (t);   // error: unknown directive `#define`
 ```
@@ -441,8 +458,8 @@ Pattern P(x: Attr) => replace op<demo.a> -> (t: Type) with op<demo.done> -> (t);
 **CREST: any Scheme procedure, and macros.** A guard can call a procedure that the user defines, and a macro can define a family of
 patterns. This library was run on three ops (`demo.a` with `k = 2`, `demo.a` with `k = 3`, `demo.b` with `k = 4`):
 
-**CREST**
 ```scheme
+;; CREST (Scheme)
 (define (even-k? op)
   (even? (mlir::IntegerAttr::getValue (mlir::Operation::getAttr op "k"))))
 
@@ -459,8 +476,9 @@ patterns. This library was run on three ops (`demo.a` with `k = 2`, `demo.a` wit
 (define-done-pattern PB demo.b)
 ```
 
-**CREST: result**
+**Output of `crest-opt` on the three ops**
 ```mlir
+// output of crest-opt, MLIR generic form
 %0 = "demo.done"() : () -> i32
 %1 = "demo.a"() {k = 3 : i64} : () -> i32
 %2 = "demo.done"() : () -> i32
@@ -490,18 +508,21 @@ catches a wrong kind when the op is built, and a wrong MLIR type in the same way
 
 **A wrong kind: PDL**
 ```pdll
+// PDLL
 op<arith.cmpi>(a, type<"i32">) {predicate = attr<"2 : i64">} -> (type<"i1">)
 // mlir-pdll: error: unable to convert expression of type `Type` to the expected type of `ValueRange`
 ```
 
 **A wrong kind: CREST**
 ```scheme
+;; CREST op-forms (the body of a begin-mlir-code form)
 %c = arith.constant () (value : 42 :index) -> "not a type"
 ;; Scheme error: invalid foreign-procedure argument ("not a type")
 ```
 
 **Three wrong MLIR types: PDL (a PDLL pattern that replaces the `toy.print` of a test program)**
 ```pdll
+// PDLL
 op<arith.cmpi>(a, a) {predicate = attr<"2 : i64">} -> (type<"f32">)     // a is an i32 constant: the result must be i1
 op<arith.cmpi>(a, b) {predicate = attr<"2 : i64">} -> (type<"i1">)      // a is an i32 constant, b an i64 one
 op<arith.cmpi>(a, a) {predicate = attr<"2 : i64">} -> (type<"i1">)      // a is an f32 constant
@@ -509,6 +530,7 @@ op<arith.cmpi>(a, a) {predicate = attr<"2 : i64">} -> (type<"i1">)      // a is 
 
 **Three wrong MLIR types: CREST (then `(mlir::Operation::verify? module)`)**
 ```scheme
+;; CREST op-forms (the body of a begin-mlir-code form)
 %r = arith.cmpi (%a %a) (predicate : 2 :i64) -> f32            ; a is an i32 constant
 %r = arith.cmpi (%a %b) (predicate : 2 :i64) -> i1             ; a is an i32 constant, b an i64 one
 %r = arith.cmpi (%a %a) (predicate : 2 :i64) -> i1             ; a is an f32 constant
@@ -526,8 +548,8 @@ error: 'arith.cmpi' op operand #0 must be signless-non-zero-bitwidth-integer-lik
 **Names of ops and attributes are checked by neither.** `mlir-pdll` compiled a misspelled attribute name on an op that ODS defines,
 and an op name that does not exist in a dialect it knows, without a warning:
 
-**PDL: PDLL**
 ```pdll
+// PDLL
 Pattern => replace op<my.loop>(x: Value) with op<my.loop>(x) {bogus = attr<"1 : i64">};   // compiles; my.loop has no `bogus`
 Pattern => replace op<my.nonexistent>(x: Value) with x;                                  // compiles
 Pattern => replace op<my.loop>(x: Value) with y;                                         // error: undefined reference to `y`
@@ -536,7 +558,7 @@ Pattern => replace op<my.loop>(x: Value) with y;                                
 **An unbound variable is checked by both, before any IR is processed:** by `mlir-pdll` when it compiles, and by CREST when the library
 is imported:
 
-**CREST: output of `crest-opt` for an unbound `zz` inside a pattern**
+**Output of `crest-opt` for an unbound `zz` inside a pattern**
 ```
 error: Failed to import Scheme library: passes/macro-demo2: Exception: attempt to reference unbound identifier zz at line 18, char 39 of ...
 ```
@@ -579,7 +601,7 @@ starts. In [boot mode](manual.md#boot-mode-embedded) the files are inside the bi
 #### 7.3 A pattern should match and does not
 
 Test: the `toy.print` pattern of Ch5, changed so that it cannot match, run on a program with `print`. Both versions fail the same way,
-because the op stays illegal:
+because the op stays illegal. Output of `toyc-ch5` and of `crest-opt`:
 
 ```
 error: failed to legalize operation 'toy.print' that was explicitly marked illegal: "toy.print"(%5) : (tensor<2xf64>) -> ()
@@ -589,19 +611,23 @@ This message names neither the pattern that was tried nor the check that failed.
 
 **CREST: the pattern asks for a second operand; run with [`CREST_DEBUG_MATCH=1`](manual.md#crest_debug_match1)**
 ```scheme
+;; CREST (Scheme)
 (define-conversion-pattern (%%print-lower! op operands-ref rw tc)
   :if-match
     toy.print (%in %extra)
   :rewrite op :with
     toy.print (%in))
 ```
+
+Output of `crest-opt` with `CREST_DEBUG_MATCH=1`:
+
 ```
 [warning] <pattern file>:260:22: [%%print-lower!] :bind-argument-operand FAILED: (if (< 1 (crest::CArrayRef::size operands-ref)) ...
 ```
 
 Each failed check is one line: the pattern, the file, line and column of the form, and the check that failed, written as the code that
 ran. For a wrong op and for a false `:where`, a second line shows the op it looked at. These two come from the `hip-qadd-fusion`
-pattern, which has several ops and conditions:
+pattern, which has several ops and conditions (output of `crest-opt` with `CREST_DEBUG_MATCH=1`):
 
 ```
 [warning] <pattern file>:83:7: [hip-qadd-fusion] :check-op FAILED: (and (string=? (mlir::Operation::getName (vector-ref all-operations 5)) "hip.add") ...)
@@ -618,6 +644,7 @@ name in brackets. A guard is Scheme, so `(begin (display (list "k-even?" (even-k
 
 **PDL: the same pattern, with the operand required to be `f32` (the operand is `tensor<2xf64>`)**
 ```pdll
+// PDLL
 Pattern PrintOpLowering => replace op<toy.print>(input: Value<type<"f32">>)
                            with op<toy.print>(convertValue(input));
 ```
@@ -631,7 +658,8 @@ What PDL offers to find the failed check:
 - **Read the matcher.** `mlir-pdll -x=mlir` writes the PDL IR, and `mlir-opt -convert-pdl-to-pdl-interp` turns it into the matcher that
   MLIR runs, one function for all the patterns. The check that fails here is visible in it:
 
-  ```
+  ```mlir
+  // PDL interpreter IR (pdl_interp dialect), from mlir-opt -convert-pdl-to-pdl-interp
   pdl_interp.switch_operation_name of %arg0 to ["toy.print", "toy.return"](^bb2, ^bb6) -> ^bb1
   ^bb2:
     pdl_interp.check_operand_count of %arg0 is 1 -> ^bb3, ^bb1
