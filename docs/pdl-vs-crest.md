@@ -28,7 +28,7 @@ How this was checked:
 | Where mistakes show | many at build time; a missing helper at run time | at the first run, when the library is imported |
 | A rewrite outside a pattern | not possible | possible |
 | Regions in a created op | not possible; needs a C++ function | written with braces |
-| Attributes in a created op | text, a value taken from the match, or a C++ function | any Scheme expression |
+| Attributes in a created op | text (builtin attributes only), a value taken from the match, or a C++ function | any Scheme expression |
 | Optional and variadic operands in a match | yes, for a registered op, through ODS and `operandSegmentSizes` | yes, with `operandSegmentSizes` on the op, registered or not |
 
 ## 1. The example: `toy.print` in Toy Ch5
@@ -388,16 +388,28 @@ Rewrite ScaleAttr(a: Attr) -> Attr;
 Pattern => replace op<foo.a> {value = v: Attr} with op<foo.b> {value = ScaleAttr(v)};
 ```
 
-So PDL can use any attribute (a `pdl.attribute` holds an `mlir::Attribute`), but only sources 2 and 3 are free of text. A constant
-(source 1) has two limits. It is text in the MLIR syntax, which is a second language inside a string. And `mlir-pdll` parses it when it
-compiles the file, so it knows only the dialects that tool loads:
+A `pdl.attribute` holds an `mlir::Attribute`, so PDL can use any attribute, but only sources 2 and 3 are free of text. A constant
+(source 1) is text in the MLIR syntax, a second language inside a string, and `mlir-pdll` parses it when it compiles the file. The
+stock tool does that in a context with no dialect registered (`MLIRContext mlirContext;` in `mlir-pdll.cpp`), and its code generator
+loads only the PDL dialect (`MLIRGen.cpp`). So a constant can only be a builtin attribute. I tried 20 with the stock tool:
 
 **PDL: PDLL**
 ```pdll
-op<foo.b> {value = attr<"dense<[1.0, 2.0]> : tensor<2xf64>">}        // accepted
-op<foo.b> {map   = attr<"affine_map<(d0) -> (d0)>">}                 // accepted
-op<foo.b> {linkage = attr<"#llvm.linkage<external>">}                // refused by the stock mlir-pdll
+// accepted: builtin attributes (14 tried)
+attr<"42 : i64">    attr<"1.5e+00 : f32">    attr<"\"text\"">    attr<"[1, 2, 3]">    attr<"{a = 1 : i32}">
+attr<"array<i32: 1, 2>">    attr<"dense<[1, 2]> : tensor<2xi32>">    attr<"affine_map<(d0) -> (d0 + 1)>">
+attr<"affine_set<(d0) : (d0 >= 0)>">    attr<"unit">    attr<"@sym">    attr<"i32">
+attr<"sparse<[[0]], [1.0]> : tensor<2xf32>">
+attr<"dense_resource<blob1> : tensor<2xf32>">     // accepted as text; only the name of the resource is there, not its data
+
+// refused: attributes of other dialects (6 of 6 tried)
+attr<"#arith.overflow<nsw>">    attr<"#arith.fastmath<fast>">    attr<"#vector.kind<add>">
+attr<"#llvm.linkage<external>">    attr<"#gpu.address_space<global>">    attr<"#dlti.dl_spec<>">
+// error: 'none' attribute created with unregistered dialect
 ```
+
+So "can PDL use an arbitrary attribute?" has two answers. From the match, or from C++, yes. As a constant written in the pattern, only a
+builtin attribute: an attribute of any other dialect (`arith`, `llvm`, `gpu`, ...) has to come from the matched op or from a native function.
 
 `mlir-pdll` parses the string as a separate source, so a mistake is reported at a place inside the string (the string is the file
 name), not in the `.pdll` file:
