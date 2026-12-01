@@ -26,6 +26,7 @@ How this was checked:
 | From the source to a running pattern | `.pdll` → PDL IR text in a C++ string → PDL module → PDL interpreter IR → bytecode, which MLIR's bytecode interpreter runs | the Scheme source is compiled by Chez Scheme when its library loads |
 | After an edit | rebuild | run again (development mode) |
 | Where mistakes show | many at build time; a missing helper at run time | at the first run, when the library is imported |
+| A pattern does not match | silent; the matcher can be read as IR, and a trace of the interpreter needs an MLIR built with assertions (4.7) | `CREST_DEBUG_MATCH=1` prints the failed check, its source position and the op (4.7) |
 | A rewrite outside a pattern | not possible | possible |
 | Regions in a created op | not possible; needs a C++ function | written with braces |
 | Attributes in a created op | text (builtin attributes only), a value taken from the match, or a C++ function | any Scheme expression |
@@ -541,6 +542,84 @@ error: Failed to import Scheme library: passes/macro-demo2: Exception: attempt t
 
 So the checks before a run are alike. PDL's happen when the program is built, and CREST's when it starts. PDL also checks the kind of
 an expression (4.6, above) and the number of operand groups (4.5).
+
+### 4.7 A pattern should match and does not: what do you see?
+
+The test is the `toy.print` pattern of Ch5, changed so that it cannot match, and run on `print.toy`. Both versions fail in the same
+way, because the op stays illegal and the conversion reports it:
+
+```
+error: failed to legalize operation 'toy.print' that was explicitly marked illegal: "toy.print"(%5) : (tensor<2xf64>) -> ()
+```
+
+That message does not say which pattern was tried, or which check failed.
+
+**CREST: the same pattern asking for a second operand, run with `CREST_DEBUG_MATCH=1`**
+```scheme
+(define-conversion-pattern (%%print-lower! op operands-ref rw tc)
+  :if-match
+    toy.print (%in %extra)
+  :rewrite op :with
+    toy.print (%in))
+```
+```
+[warning] toy/ch5/lower-to-affine.sls:260:22: [%%print-lower!] :bind-argument-operand FAILED: (if (< 1 (crest::CArrayRef::size operands-ref)) ...
+```
+
+Each failed check is one line: the pattern, the file, line and column of the form, and the check that failed, written as the code
+that ran. For an op that is not the expected one, and for a `:where` that is false, a second line shows the op it looked at. These two come
+from the `hip-qadd-fusion` pattern (`samples/passes/hip-fusion/qadd.sls`), which has several ops and conditions:
+
+```
+[warning] samples/passes/hip-fusion/qadd.sls:83:7: [hip-qadd-fusion] :check-op FAILED: (and (string=? (mlir::Operation::getName (vector-ref all-operations 5)) "hip.add") ...)
+[warning]   actual: %11 = "hip.sub"(%arg0, %7, %9, %10) : (!hip.context, tensor<1x128x32xf32>, ...) -> tensor<1x128x32xf32>
+```
+```
+[warning] samples/passes/hip-fusion/qadd.sls:76:16: [hip-qadd-fusion] :check-where FAILED: (mlir::DenseElementsAttr::isSplat ...)
+[warning]   actual: %0 = "hip.constant"() {value = dense<[2.500000e-01, 5.000000e-01]> : tensor<2xf32>} : () -> tensor<f32>
+```
+
+The variable is read on every run; no rebuild is needed. Every pattern prints, so a large pass prints many lines; filter by the pattern
+name in brackets.
+
+**PDL: the same pattern, with the operand required to be `f32` (the operand is `tensor<2xf64>`)**
+```pdll
+Pattern PrintOpLowering => replace op<toy.print>(input: Value<type<"f32">>)
+                           with op<toy.print>(convertValue(input));
+```
+
+`mlir-pdll` accepts it, and `toyc-ch5` prints only the message above. The name `PrintOpLowering` is not in the output. A wrong
+operand count is different: `mlir-pdll` itself refuses `op<toy.print>(a: Value, b: Value)` with
+`error: invalid number of operand groups for 'toy.print'; expected 1, but got 2`, because it knows the op from ODS.
+
+What PDL offers to find the failed check:
+
+- **Read the matcher.** `mlir-pdll -x=mlir ToyLowering.pdll` writes the PDL IR, and `mlir-opt -convert-pdl-to-pdl-interp` turns it into the
+  matcher that MLIR runs, one function for all the patterns. The line that fails here is visible in it:
+
+  ```
+  pdl_interp.switch_operation_name of %arg0 to ["toy.print", "toy.return"](^bb2, ^bb6) -> ^bb1
+  ^bb2:
+    pdl_interp.check_operand_count of %arg0 is 1 -> ^bb3, ^bb1
+  ...
+  ^bb4:
+    %1 = pdl_interp.get_value_type of %0 : !pdl.type
+    pdl_interp.check_type %1 is f32 -> ^bb5, ^bb1
+  ^bb5:
+    pdl_interp.record_match @rewriters::@PrintOpLowering(%0, %arg0 : ...) ...
+  ```
+
+  This shows what the matcher checks. It does not show which check failed for the op in your program: for that, work out the checks by
+  hand against the op.
+- **Trace the interpreter.** `ByteCode.cpp` logs each step (`Executing CheckOperationName`, `* Found`, `* Expected`) with `LDBG`,
+  under the debug type `pdl-bytecode`. `LDBG` is compiled only when `NDEBUG` is not defined (`llvm/Support/DebugLog.h`), so the
+  install used here, a release build, does not have it: `mlir-opt -debug-only=pdl-bytecode` answers `Unknown command line argument`.
+  It needs an MLIR built with assertions. The log lines are steps of the bytecode; the `RecordMatch` step prints the benefit and the
+  location, not the name of the pattern.
+
+So the difference is in what is there when something goes wrong. A CREST pattern reports its own failed check, at its source
+position, in an ordinary build, switched on by a variable. A PDL pattern is seen through the matcher it was converted to, and a
+trace of that matcher needs a different build of MLIR.
 
 ## 5. What the PDL path costs
 
