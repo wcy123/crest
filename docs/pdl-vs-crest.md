@@ -30,7 +30,6 @@ Licensed under the MIT License.
 [PDL](https://mlir.llvm.org/docs/Dialects/PDLOps/), written in its front end [PDLL](https://mlir.llvm.org/docs/PDLL/), and CREST can
 both write the patterns of a [dialect conversion](https://mlir.llvm.org/docs/DialectConversion/). This note compares them on technical
 dimensions: mechanism, syntax, semantics, features, extensibility, static checks, usability, scalability and dependencies.
-Maturity and ecosystem are not compared.
 
 Method:
 
