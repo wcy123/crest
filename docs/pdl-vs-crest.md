@@ -23,7 +23,7 @@ How this was checked:
 | Where the type converter comes from | `PDLConversionConfig`, which sets a field inside the rewriter | the usual member of the `ConversionPattern`; also an argument of the Scheme procedure |
 | What MLIR had to change | the pattern set, the pattern applicator, the frozen pattern set and the dialect conversion | nothing: CREST uses only public API |
 | Helper functions | `convertValue`, `convertValues`, `convertType`, `convertTypes`; each piece of C++ logic is one more, registered by name | none for conversion |
-| From the source to a running pattern | `.pdll` → PDL IR text in a C++ string → PDL module → PDL interpreter IR → bytecode | the Scheme source is compiled when its library loads |
+| From the source to a running pattern | `.pdll` → PDL IR text in a C++ string → PDL module → PDL interpreter IR → bytecode, which MLIR's bytecode interpreter runs | the Scheme source is compiled by Chez Scheme when its library loads |
 | After an edit | rebuild | run again (development mode) |
 | Where mistakes show | many at build time; a missing helper at run time | at the first run, when the library is imported |
 | A rewrite outside a pattern | not possible | possible |
@@ -278,6 +278,20 @@ the pieces (`op<...>`, `attr<"...">`, `type<"...">`), a result is the value of a
 be written. CREST keeps the order of the generic form and the braces of a region, and an attribute, a type or an operand is a
 Scheme expression, not text.
 
+PDLL is a new language by design. Its manual calls it "a custom frontend language" for patterns, "designed from the ground up", and
+explains why it does not use TableGen as the host language. So a user learns its grammar, and it is not C++, not TableGen, and not
+MLIR's text form, though the op expression is modelled on that form. What a user has to know:
+
+| | PDL | CREST |
+|---|---|---|
+| The pattern language | PDLL, a standalone language with its own parser | Scheme, with op-forms written as macros |
+| Notations inside it | the MLIR syntax of attributes and types, as text in strings | the op-form notation, which follows the generic form but is not valid Scheme by itself |
+| Notations around it | ODS TableGen, so that `mlir-pdll` knows the ops; C++ for every native constraint and rewrite and for registration; PDL IR text, to read what the tool wrote | none |
+
+CREST has a notation to learn too (the flat op-form, the `:keyword` clauses, the `%` in names), and Lisp syntax is unfamiliar to many
+people who write MLIR in C++. What differs is that its notation sits inside a general-purpose language, so all of Scheme is
+available in a guard or a helper, and PDLL has to leave the language for C++.
+
 ### 4.3 Regions in a created op
 
 PDL cannot add a region. `pdl.operation`, the op that creates an op, has these fields, and no region:
@@ -495,11 +509,35 @@ error: 'arith.cmpi' op operand #0 must be signless-non-zero-bitwidth-integer-lik
 The location differs. The PDL error is at the Toy op that was replaced (`print.toy:3:3`). The CREST error is, by default, at the
 line of the op-form in the `.sls` file (`loc("c1.sls":29:26)`); `:loc` overrides it.
 
+Mistakes in names are caught by neither, as far as ops and attributes go. `mlir-pdll` compiled a misspelled attribute name on an op
+that ODS defines, and an op name that does not exist in a dialect it knows, without a warning:
+
+**PDL: PDLL**
+```pdll
+Pattern => replace op<my.loop>(x: Value) with op<my.loop>(x) {bogus = attr<"1 : i64">};   // compiles; my.loop has no `bogus`
+Pattern => replace op<my.nonexistent>(x: Value) with x;                                  // compiles
+Pattern => replace op<my.loop>(x: Value) with y;                                         // error: undefined reference to `y`
+```
+
+An unbound variable is caught by both, before any IR is processed: by `mlir-pdll` when it compiles, and by CREST when the library is
+imported, with the file, line and column:
+
+**CREST: what `crest-opt` prints for an unbound `zz` inside a pattern**
+```
+error: Failed to import Scheme library: passes/macro-demo2: Exception: attempt to reference unbound identifier zz at line 18, char 39 of ...
+```
+
+So the checks before a run are alike. PDL's happen when the program is built, and CREST's when it starts. PDL also checks the kind of
+an expression (4.6, above) and the number of operand groups (4.5).
+
 ## 5. What the PDL path costs
 
 - **PDL code inside MLIR.** The pattern set, `PatternApplicator`, `FrozenRewritePatternSet` and the dialect conversion each have PDL
   code (`PatternMatch.h` holds a PDL member, a constructor, and `add` and `insert` overloads for it). It all sits behind
   `MLIR_ENABLE_PDL_IN_PATTERNMATCH`; with the option off the header has stub classes.
+- **An interpreter.** PDL runs its patterns in an interpreter too: `ByteCode.cpp` holds the executor of the bytecode, and a program
+  that uses PDL links `MLIRRewritePDL`, `MLIRPDLToPDLInterp` and the two PDL dialects. That interpreter is part of MLIR, so it adds
+  no dependency to a program that already uses MLIR. CREST's interpreter is Chez Scheme, a dependency of its own.
 - **A long tool chain.** `mlir-pdll -x=cpp` writes `ToyLowering.h.inc`, with the pattern as PDL IR text in a C++ string. At run time
   the generated constructor parses that text (`parseSourceString`). Then `FrozenRewritePatternSet` converts the module to PDL
   interpreter IR (`convertPDLToPDLInterp`) and builds the bytecode (`PDLByteCode`). The `pdl` and `pdl_interp` dialects must be
