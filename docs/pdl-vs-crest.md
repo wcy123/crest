@@ -83,15 +83,11 @@ leaves the operands free.
 
 #### 1.2 From source to a running pattern
 
-```
-PDL     .pdll ──mlir-pdll──▶ PDL IR text in a C++ string ──C++ build──▶ program
-        program start: parse the text ▶ convert to PDL interpreter IR ▶ build bytecode
-        each op: the bytecode interpreter matches, then rewrites
-
-CREST   .sls ──program start──▶ Chez Scheme loads the library
-        one native ConversionPattern per define-conversion-pattern
-        each op: patterns of the op's name run their Scheme guards and rewrite
-```
+| Phase | PDL | CREST |
+|---|---|---|
+| Build | `mlir-pdll` writes the pattern as PDL IR text in a C++ string, and the C++ build compiles it into the program | in [development mode](manual.md#development-mode-default) nothing: the `.sls` file is not built |
+| Program start | the program parses the text, converts it to PDL interpreter IR and builds the bytecode | Chez Scheme loads the library; each `define-conversion-pattern` becomes one native `ConversionPattern` |
+| Each op | the bytecode interpreter matches the op, then rewrites it | the patterns of the op's name run their Scheme guards and rewrite |
 
 #### 1.3 What PDL needs to run in a conversion
 
