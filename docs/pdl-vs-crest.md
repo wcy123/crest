@@ -40,20 +40,6 @@ Method:
   Every output block below was produced by running the program.
 - A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of section 8 with one command.
 
-Every code block starts with a comment that names its language:
-
-| Comment | Language |
-|---|---|
-| `// PDLL` | [PDLL](https://mlir.llvm.org/docs/PDLL/), the PDL front end |
-| `// PDL IR`, `// PDL interpreter IR` | the `pdl` and `pdl_interp` dialects, in MLIR's textual form |
-| `// MLIR generic form` | MLIR's [generic textual form](https://mlir.llvm.org/docs/LangRef/#operations) |
-| `// C++`, `// TableGen (ODS)` | as named |
-| `;; CREST (Scheme)` | Scheme code of the CREST DSL |
-| `;; CREST op-forms` | lines like `%c = arith.constant ...`: the body of a [`begin-mlir-code`](manual.md#5-begin-mlir-code) form without the wrapper. They are read by the DSL's macros and are not Scheme expressions by themselves |
-| `# pseudo-code` | not a language |
-
-A block with no comment is program output; the text above it names the program.
-
 ## Analysis
 
 ### 1. Mechanism
