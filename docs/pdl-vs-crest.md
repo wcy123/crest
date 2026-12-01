@@ -2,7 +2,8 @@
 
 MLIR has a pattern language, PDL (written in its front end, PDLL), and CREST is a Scheme DSL for patterns. Both can write the
 patterns of a dialect conversion. This page shows how each one does it, with the same example, and where they differ. It is about
-how much each one has to touch in MLIR, and what a user writes and waits for. Nothing here was measured for speed.
+how much each one has to touch in MLIR, and what a user writes and waits for. Section 5 measures what many patterns cost; the rest
+is not about speed.
 
 How this was checked:
 
@@ -27,6 +28,7 @@ How this was checked:
 | After an edit | rebuild | run again (development mode) |
 | Where mistakes show | many at build time; a missing helper at run time | at the first run, when the library is imported |
 | A pattern does not match | silent; the matcher can be read as IR, and a trace of the interpreter needs an MLIR built with assertions (4.7) | `CREST_DEBUG_MATCH=1` prints the failed check, its source position and the op (4.7) |
+| Many patterns on the same op | the matcher is merged: a test shared by patterns runs once, and an attribute value is one `switch` (5) | each pattern is tried in turn: about 0.7 µs per pattern per op (5) |
 | A rewrite outside a pattern | not possible | possible |
 | Regions in a created op | not possible; needs a C++ function | written with braces |
 | Attributes in a created op | text (builtin attributes only), a value taken from the match, or a C++ function | any Scheme expression |
@@ -621,7 +623,65 @@ So the difference is in what is there when something goes wrong. A CREST pattern
 position, in an ordinary build, switched on by a variable. A PDL pattern is seen through the matcher it was converted to, and a
 trace of that matcher needs a different build of MLIR.
 
-## 5. What the PDL path costs
+## 5. What many patterns cost (measured)
+
+PDL merges the matchers of all its patterns into one tree. CREST makes one native pattern for each `define-rewrite-pattern`, and
+MLIR finds the native patterns of an op by the op's name. These are the two ways to spend time, so each was measured with patterns
+that do nothing but replace the op with a `demo.done` op.
+
+What was run (`docs/examples/pdl-vs-crest-bench`):
+
+- **Scenario 1: N patterns, N different root ops** (`demo.op0` ... `demo.opN`). Each op has one pattern.
+- **Scenario 2: N patterns, one root op `demo.root`**, told apart by an attribute `k = 0 ... N-1`.
+- **Input:** M ops, spread evenly over the patterns. Every run rewrote all M ops, in both systems (the program checks the count).
+- **PDL:** the PDLL file is compiled by `mlir-pdll -x=mlir`; a small C++ program (`pdlbench.cpp`) loads that PDL IR, freezes the
+  pattern set and calls `applyPatternsGreedily`. "Freeze" is the time to convert and build the bytecode.
+- **CREST:** `crest-opt` with a pass that calls `apply-patterns`; the time is the whole process, including the start of Scheme and the
+  load of the library.
+- **Per op:** the slope of the time between M = 2000 and M = 8000, so the one-time costs drop out. The median of 3 runs.
+
+**Time to match and rewrite one op, in microseconds**
+
+| | N | PDL | CREST |
+|---|---|---|---|
+| Scenario 1 (different root ops) | 10 | 0.8 | 5.7 |
+| | 100 | 1.0 | 3.2 |
+| | 400 | 1.4 | 13.8 |
+| Scenario 2 (one root op) | 10 | 0.8 | 9.9 |
+| | 100 | 0.9 | 61.9 |
+| | 400 | 0.9 | 295.5 |
+
+In scenario 1 neither grows much with N: MLIR looks the patterns up by the root op's name, and CREST's patterns are found the same
+way. In scenario 2 CREST grows with N, about 0.7 µs for each pattern that is tried and fails (62 µs for 100, 296 µs for 400), because
+all N patterns have the same root op and each one is tried in turn. PDL stays at 0.9 µs: its matcher tests the op name once, reads the
+attribute once, and picks the pattern with one `switch_attribute` (seen in the output of `mlir-opt -convert-pdl-to-pdl-interp`).
+
+**One-time cost before the first op, in milliseconds (scenario 1, M = 200)**
+
+| N | PDL: freeze | CREST: whole process |
+|---|---|---|
+| 1 pattern that never matches | 0.2 | 416 |
+| 10 | 0.3 | 442 |
+| 100 | 1.8 | 1052 |
+| 400 | 6.8 | 5011 |
+
+CREST's number includes about 0.4 s for the start of the process and the load of one pattern, and then about 11 ms for each more
+pattern: Chez Scheme compiles the library when it loads. The PDL number leaves out what came before the run: the C++ build of the program, `mlir-pdll`, and
+the start of the process.
+
+Read these with the limits in mind:
+
+- The patterns are small and the same in shape; a real pattern does more work per op, in both systems.
+- The ops are unregistered, in one input, on one machine; the two sides are timed by different harnesses, so compare the shape
+  (how it grows with N), not the absolute numbers of one column with the other.
+- Scenario 2 is the best case for PDL: the patterns differ only in one attribute value, which its matcher merges into one `switch`.
+- The one-time cost of CREST is for development mode, where every run compiles the library. In boot mode the libraries are compiled
+  into the binary at build time (manual, "Boot mode"), so Chez Scheme does not compile them at each run.
+
+To repeat it: build `pdlbench` with the CMake file next to it (`-DMLIR_DIR=<llvm install>/lib/cmake/mlir`), then
+`WORK=/tmp/bench PDLBENCH=<path to pdlbench> LLVM_INSTALL=<llvm install> CREST_BUILD_DIR=<crest build> python3 run.py 2 100`.
+
+## 6. What the PDL path costs
 
 - **PDL code inside MLIR.** The pattern set, `PatternApplicator`, `FrozenRewritePatternSet` and the dialect conversion each have PDL
   code (`PatternMatch.h` holds a PDL member, a constructor, and `add` and `insert` overloads for it). It all sits behind
@@ -639,7 +699,10 @@ trace of that matcher needs a different build of MLIR.
   registered in the same way. In the Ch5 experiment only two of the seven patterns (`toy.print` and `toy.return`) could be PDLL
   alone. The other five build loop nests or move a region.
 
-## 6. What CREST gives up
+## 7. What CREST gives up
 
 - A mistake in a CREST pattern is found at the first import, not at build time (README, "What you give up").
 - Edit and run needs development mode. In boot mode the `.sls` files are inside the binary, and a change needs a rebuild.
+- Many patterns with the same root op are tried one after another, so the time for each op grows with their number (section 5:
+  62 µs for 100 such patterns, 296 µs for 400, against 0.9 µs for PDL). Patterns on different root ops do not have this cost.
+- A library of many patterns takes longer to load, because Chez Scheme compiles it: about 5 s for 400 patterns (section 5).
