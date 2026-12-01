@@ -1,6 +1,6 @@
 # PDL and CREST: many-pattern benchmark
 
-Produces the two tables of [pdl-vs-crest.md](../../pdl-vs-crest.md#8-scalability-measured).
+Produces the two tables of [pdl-vs-crest.md](../../pdl-vs-crest.md#8-performance-with-many-patterns-measured).
 
 ## Requirements
 

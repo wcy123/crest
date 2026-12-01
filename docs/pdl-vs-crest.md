@@ -20,7 +20,7 @@ Licensed under the MIT License.
   - [5. Extensibility and flexibility](#5-extensibility-and-flexibility)
   - [6. Static checks](#6-static-checks)
   - [7. Usability](#7-usability)
-  - [8. Scalability (measured)](#8-scalability-measured)
+  - [8. Performance with many patterns (measured)](#8-performance-with-many-patterns-measured)
   - [9. Dependencies and fit with MLIR](#9-dependencies-and-fit-with-mlir)
 - [Conclusion](#conclusion)
 - [Related Documents](#related-documents)
@@ -29,7 +29,7 @@ Licensed under the MIT License.
 
 [PDL](https://mlir.llvm.org/docs/Dialects/PDLOps/), written in its front end [PDLL](https://mlir.llvm.org/docs/PDLL/), and CREST can
 both write the patterns of a [dialect conversion](https://mlir.llvm.org/docs/DialectConversion/). This note compares them on technical
-dimensions: mechanism, syntax, semantics, features, extensibility, static checks, usability, scalability and dependencies.
+dimensions: mechanism, syntax, semantics, features, extensibility, static checks, usability, performance with many patterns and dependencies.
 
 Method:
 
@@ -38,7 +38,7 @@ Method:
   test programs, with and without `-opt`, the output equals the C++ version.
 - Small PDLL files compiled with `mlir-pdll` of that install, and the same mistakes made in CREST and run with `scheme-mlir`.
   Every output block below was produced by running the program.
-- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of [section 8](#8-scalability-measured) with one command.
+- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of [section 8](#8-performance-with-many-patterns-measured) with one command.
 
 ## Analysis
 
@@ -668,7 +668,7 @@ What PDL offers to find the failed check:
 MLIR installs `mlir-pdll-lsp-server` next to `mlir-pdll`. The PDLL documentation gives tooling as a reason for a custom language: "a
 very robust and modern toolset ... including code completion, signature help". This repository has no language server for CREST.
 
-### 8. Scalability (measured)
+### 8. Performance with many patterns (measured)
 
 PDL merges the matchers of all its patterns into one tree. CREST makes one native pattern for each `define-rewrite-pattern`, and MLIR
 finds the native patterns of an op by the op's name. The benchmark uses patterns that only replace the op with a `demo.done` op.
