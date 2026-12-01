@@ -706,3 +706,26 @@ To repeat it: build `pdlbench` with the CMake file next to it (`-DMLIR_DIR=<llvm
 - Many patterns with the same root op are tried one after another, so the time for each op grows with their number (section 5:
   62 µs for 100 such patterns, 296 µs for 400, against 0.9 µs for PDL). Patterns on different root ops do not have this cost.
 - A library of many patterns takes longer to load, because Chez Scheme compiles it: about 5 s for 400 patterns (section 5).
+
+## 8. Summary by dimension
+
+Each row says what was found, with the section that shows it. No scores: the rows are not of equal weight, and which one matters
+depends on the project.
+
+| Dimension | PDL (PDLL) | CREST |
+|---|---|---|
+| Syntax | a new language, like neither C++ nor TableGen; attributes and types are text in strings (4.2) | Scheme; an op is written as a form, an attribute as a Scheme expression (4.2) |
+| What a value is | a kind (value, type, attribute, op, range), not an MLIR type (4.6); attribute literals are builtin attributes only (4.4) | any Scheme value; the MLIR type is checked when the op is built (4.4, 4.6) |
+| Regions in a created op | not possible; needs a C++ function (4.3) | written with braces (4.3) |
+| A rewrite outside a pattern | not possible (4.1) | possible (4.1) |
+| Optional and variadic operands | yes, for a registered op (4.5) | yes, registered or not (4.5) |
+| Logic that the language cannot say | a C++ function, registered by name (6) | Scheme code in the pattern |
+| Mistakes before the IR is processed | wrong kind, wrong operand count, unbound name; at build time (4.6) | an unbound name, at the first import; a wrong kind only when the op is built (4.6) |
+| Misspelled op or attribute name | not caught (4.6) | not caught (4.6) |
+| A pattern does not match | silent; read the matcher as IR; an interpreter trace needs MLIR built with assertions (4.7) | `CREST_DEBUG_MATCH=1` prints the failed check and the op (4.7) |
+| Many patterns, one root op | the matcher is merged; flat per op (5) | each is tried in turn; grows with their number (5) |
+| Many patterns, different root ops | found by op name; flat per op (5) | found by op name; flat per op (5) |
+| Time before the first op | milliseconds for the freeze (5) | seconds for 400 patterns, because Chez compiles the library (5) |
+| After an edit | rebuild (6) | run again, in development mode (7) |
+| Extra dependency | none beyond MLIR; an interpreter inside MLIR (6) | Chez Scheme (6) |
+| Fit with the MLIR API | MLIR has PDL code in its pattern classes; the pattern is not a `ConversionPattern` (2, 6) | public API only; a real `ConversionPattern` (3) |
