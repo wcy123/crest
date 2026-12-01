@@ -75,11 +75,8 @@ patterns = std::move(patternList);          // a FrozenRewritePatternSet
     toy.print (%in))
 ```
 
-In CREST, `:if-match` sets `%in` from index 0 of `operands-ref`, which holds the converted operands. Nothing is registered by name.
-
-`toy.return` has no operand to convert: `Pattern ReturnOpLowering => replace op<toy.return>() with op<func.return>();`. The empty
-parentheses make PDL test for exactly zero operands, as the C++ `hasOperand()` check does; `op<toy.return>` without parentheses
-leaves the operands free.
+The CREST pattern registers nothing by name and needs no change to the pass. The PDL pattern needs `registerConversionPDLFunctions` and
+`PDLConversionConfig` in the pass (section 1.3).
 
 #### 1.2 From source to a running pattern
 
@@ -91,12 +88,9 @@ leaves the operands free.
 
 #### 1.3 What PDL needs to run in a conversion
 
-A native conversion pattern gets converted operands as an argument. `ConversionPattern::matchAndRewrite(op, rewriter)` is `final`:
-it sets `currentTypeConverter` from the pattern, converts the operands with `remapValues`, and calls the user's
-`matchAndRewrite(op, operands, rewriter)`.
-
-A PDL pattern is not a `ConversionPattern`. The class of a PDL pattern derives from the bare `Pattern`, and the pattern applicator
-runs a PDL match through the bytecode. Neither `matchAndRewrite` is called, so MLIR added two things:
+A PDL pattern is not a `ConversionPattern`: its class derives from the bare `Pattern`, and the pattern applicator runs it through the
+bytecode. `ConversionPattern::matchAndRewrite`, which sets `currentTypeConverter` and remaps the operands, is never called, so MLIR
+added two things:
 
 - `PDLConversionConfig`. Its hooks set and clear `currentTypeConverter` through the rewriter's implementation object, which is
   defined only in the dialect conversion source.
@@ -109,30 +103,13 @@ Consequences:
 - `convertValue` casts the rewriter to `ConversionPatternRewriter`, which is right only because the conversion driver runs it.
 - `getRemappedValues` asserts on a 1:N conversion.
 
-What the driver does for one `toy.print`:
-
-```
-# pseudo-code
-legalize(toy.print %t):                          # %t is a tensor, already replaced by a memref
-  bytecode.match(op)                             # runs on the original op: input is %t
-  bytecode.rewrite(rewriter, match):
-      config.notifyRewriteBegin(rewriter)        # rewriterImpl.currentTypeConverter = &converter
-      x2 = convertValue(input)                   # rewriter.getRemappedValue -> impl.remapValues
-      replace the op with: toy.print(x2)
-      config.notifyRewriteEnd(rewriter)          # currentTypeConverter = nullptr
-  the new toy.print has a memref operand: legal
-```
-
 #### 1.4 What CREST needs
 
-`SchemeConversionPattern` is a `mlir::ConversionPattern`. With a type converter it is built with
-`ConversionPattern(*typeConverter, opName, benefit, ctx)`. MLIR sets `currentTypeConverter` and converts the operands, as for any
-native pattern, and then the pattern's `matchAndRewrite(op, operands, rewriter)` calls the Scheme procedure with `op`, the converted
-operands, a handle of the rewriter and a handle of the type converter. With `:no-type-converter` the converter handle is `0`. See
-[manual: dialect conversion pass](manual.md#dialect-conversion-pass).
-
-CREST uses public MLIR API only. It depends on the shape of the public `ConversionPattern`: the binding overrides the
-`ArrayRef<Value>` form, and MLIR also has a 1:N form, `ArrayRef<ValueRange>`.
+`SchemeConversionPattern` is a `mlir::ConversionPattern`, so MLIR sets `currentTypeConverter` and converts the operands as for any
+native pattern. The Scheme procedure receives `op`, the converted operands, a handle of the rewriter and a handle of the type
+converter ([manual: dialect conversion pass](manual.md#dialect-conversion-pass)). CREST uses public MLIR API only. It depends on the
+shape of the public `ConversionPattern`: the binding overrides the `ArrayRef<Value>` form, and MLIR also has a 1:N form,
+`ArrayRef<ValueRange>`.
 
 ### 2. Syntax
 
@@ -175,22 +152,17 @@ scf.for (lb ub st)
   scf.yield () :loc loc }
 ```
 
-In `-> idx`, `idx` is a normal Scheme variable that holds an `mlir::Type`, for example from `(define idx (mlir::IndexType::get))`. A
-type made by a call, the type of an existing value or a computed type can be written there ([manual: result types](manual.md#result-types)).
-The `%` in a variable is part of its name: `c` and `%c` are different variables.
-
 | | generic form | PDLL | CREST |
 |---|---|---|---|
 | operands | `(%a, %b)` | `(a, b)` | `(%a %b)` |
 | attributes | `<{name = value}>` | `{name = attr<"text">}` | `(name : expr)` |
-| result types | `: (operand types) -> type` | `-> (type<"i1">)`, a type written as text | `-> ty`, `ty` a Scheme variable holding any `mlir::Type` |
+| result types | `: (operand types) -> type` | `-> (type<"i1">)`, a type written as text | `-> ty`, `ty` a Scheme variable holding any `mlir::Type` ([manual](manual.md#result-types)) |
 | regions | `({ ^bb0(%iv: index): ... })` | none | `{ ^body ((iv : idx)) ... }` |
 | the result | `%r =` | a `let` variable | `%r =` |
 | in a match | not applicable | the same expression | the same spelling, in `:if-match` |
 
-PDLL is a new language by design. Its documentation calls it "a custom frontend language", "designed from the ground up", and
-explains why it does not use TableGen as the host language. The op expression is modelled on the generic form; the rest is a
-grammar of its own, not C++ and not TableGen.
+PDLL is a new language by design: its documentation calls it "a custom frontend language", "designed from the ground up". The op
+expression is modelled on the generic form; the rest is a grammar of its own, not C++ and not TableGen.
 
 | Notations a user must know | PDL | CREST |
 |---|---|---|
@@ -199,9 +171,6 @@ grammar of its own, not C++ and not TableGen.
 | Notations around it | [ODS](https://mlir.llvm.org/docs/DefiningDialects/Operations/) TableGen, so that `mlir-pdll` knows the ops; C++ for native constraints and rewrites and for registration; PDL IR text, to read what the tool wrote | none |
 
 ### 3. Semantics
-
-**Operands.** A PDL pattern sees the original operands and calls `convertValue` for the converted ones (section 1.3). A CREST
-conversion pattern receives the converted operands as an argument (section 1.4).
 
 **What a name stands for.** `!pdl.value` and `!pdl.type` (`Value` and `Type` in PDLL) say what kind of thing a name is: a value, a
 type, an attribute, an operation or a range of them. They do not say which MLIR type it has: every operand of every `pdl.operation`
@@ -273,18 +242,7 @@ llvm.func ()
 #### 4.1 A rewrite outside a pattern
 
 PDL: not possible. The `pdl.rewrite` op is allowed only inside `pdl.pattern` (`HasParent`), and the PDLL documentation says "All PDLL
-rewrites must be defined within the `rewrite` section of the pattern". A named `Rewrite` function can be called only from such a
-section:
-
-```pdll
-// PDLL
-Rewrite BuildFooOp(value: Value) -> Op {
-  return op<my_dialect.foo>(value);
-}
-Pattern {
-  replace op<my_dialect.old_op>(input: Value) with BuildFooOp(input);
-}
-```
+rewrites must be defined within the `rewrite` section of the pattern".
 
 CREST: possible. `begin-mlir-code` works wherever a builder is installed ([manual: supplying the builder](manual.md#supplying-the-builder)).
 The Toy front end uses it with no pattern anywhere:
@@ -301,21 +259,10 @@ The Toy front end uses it with no pattern anywhere:
         r = toy.constant () (value : attr) :loc loc)))
 ```
 
-Outside a pattern the builder is installed with `(with-current-OpBuilder b ...)` or made with
-`(with-OpBuilder b (mlir::OpBuilder::atBlockEnd block) ...)`. With no builder, `begin-mlir-code` raises `no active builder` at its
-first op.
-
 #### 4.2 Regions in a created op
 
-PDL cannot add a region. `pdl.operation`, the op that creates an op, has operands, attributes and result types as fields, and no
-region. No other op of the `pdl` dialect makes or moves a region. A pattern that creates an op whose ODS has a region compiles, and
-the new op has no body:
-
-```pdll
-// PDLL
-// my.loop has `region SizedRegion<1>:$body` in ODS. The new my.loop gets no body:
-Pattern => replace op<my.loop>(x: Value) with op<my.loop>(x);
-```
+PDL cannot add a region: `pdl.operation` has operands, attributes and result types as fields, and no other op of the `pdl` dialect
+makes or moves a region. A pattern that creates an op whose ODS has a region compiles, and the new op has no body.
 
 In the Toy Ch5 build, an `affine.for` created with all its attributes and no region is rejected by the verifier:
 
@@ -336,8 +283,7 @@ Pattern MakeLoop with benefit(10) => replace op<toy.print>(input: Value)
 
 An op with a region is created by a native C++ rewrite that the pattern calls (`Rewrite BuildLoop(x: Value) -> Op;`, section 5).
 
-CREST writes one brace for each region, `^label` for a block, block arguments (written, or a computed list), and `:move-region` to
-keep an existing body ([manual: regions](manual.md#regions)):
+CREST writes one brace for each region ([manual: regions](manual.md#regions)):
 
 ```scheme
 ;; CREST op-forms (the body of a begin-mlir-code form)
@@ -347,10 +293,6 @@ op = scf.if (%cond)
      { b = my.compute_b (%y) -> !i32
        scf.yield (%b) }
      -> !i32
-
-func.func ()
-  (sym_name : (mlir::Operation::getAttr op "sym_name"))
-  (:move-region op)
 ```
 
 Limit: CREST has no syntax to branch from one block to another (`cf.br () ^exit`).
@@ -377,7 +319,7 @@ op<my.dq>(x: Value, rest: ValueRange)                    // error: invalid numbe
 
 At run time the bytecode finds a group in `operandSegmentSizes` when the op has the trait `AttrSizedOperandSegments`, which only a
 registered op has; otherwise it takes the last group as the range. A group written as one `Value` must have exactly one value, or
-the bytecode returns a null pointer. `SameVariadicOperandSize` is not supported (a `FIXME` in the bytecode executor).
+the bytecode returns a null pointer. `SameVariadicOperandSize` is not supported.
 
 In CREST, `(:optional ...)` and `(:variadic ...)` go in the operand list. The op needs an `operandSegmentSizes` attribute but does not
 need to be registered (the hip-fusion tests run with `-allow-unregistered-dialect`). See
@@ -478,7 +420,6 @@ The Toy dialect of this repository is written that way. A C++ function with no C
 | A test on the matched IR | the checks of the matcher (operation name, operand and result counts, a type, an attribute value, equality); any other test is a native C++ constraint | any Scheme expression in [`:where`](manual.md#where-guard) |
 | A value computed at match time | a native C++ constraint or rewrite | [`:then-let`](manual.md#then-let), any Scheme expression |
 | Which ops the rewrite creates | written out in the rewrite section; PDLL has no `if` and no `for` (`undefined reference to 'if'`) | decided by Scheme code: loops and `when` run inside the body of an op (the nested loops in section 2) |
-| Looking at it while it runs | in C++ | `display` in a guard prints |
 
 The PDLL documentation states the reason for the PDL column: "the PDL IR abstraction only contains limited support for control
 flow".
@@ -502,29 +443,22 @@ op<arith.cmpi>(a, type<"i32">) {predicate = attr<"2 : i64">} -> (type<"i1">)
 ;; Scheme error: invalid foreign-procedure argument ("not a type")
 ```
 
-**Three wrong MLIR types: PDL (a PDLL pattern that replaces the `toy.print` of a test program)**
+**A wrong MLIR type (an `arith.cmpi` whose result is `f32`): PDL**
 ```pdll
 // PDLL
-op<arith.cmpi>(a, a) {predicate = attr<"2 : i64">} -> (type<"f32">)     // a is an i32 constant: the result must be i1
-op<arith.cmpi>(a, b) {predicate = attr<"2 : i64">} -> (type<"i1">)      // a is an i32 constant, b an i64 one
-op<arith.cmpi>(a, a) {predicate = attr<"2 : i64">} -> (type<"i1">)      // a is an f32 constant
+op<arith.cmpi>(a, a) {predicate = attr<"2 : i64">} -> (type<"f32">)
 ```
 
-**Three wrong MLIR types: CREST (then `(mlir::Operation::verify? module)`)**
+**A wrong MLIR type: CREST (then `(mlir::Operation::verify? module)`)**
 ```scheme
 ;; CREST op-forms (the body of a begin-mlir-code form)
-%r = arith.cmpi (%a %a) (predicate : 2 :i64) -> f32            ; a is an i32 constant
-%r = arith.cmpi (%a %b) (predicate : 2 :i64) -> i1             ; a is an i32 constant, b an i64 one
-%r = arith.cmpi (%a %a) (predicate : 2 :i64) -> i1             ; a is an f32 constant
+%r = arith.cmpi (%a %a) (predicate : 2 :i64) -> f32
 ```
 
-Both compile or build. The MLIR verifier rejects each one with the same three messages (as `toyc-ch5` prints them, exit status 4;
-`scheme-mlir` prints the same text and `verify?` returns `#f`):
+Both compile or build. The MLIR verifier rejects both with the same message (`scheme-mlir` prints it and `verify?` returns `#f`):
 
 ```
 error: 'arith.cmpi' op result #0 must be bool-like, but got 'f32'
-error: 'arith.cmpi' op requires all operands to have the same type
-error: 'arith.cmpi' op operand #0 must be signless-non-zero-bitwidth-integer-like, but got 'f32'
 ```
 
 **Names of ops and attributes are checked by neither.** `mlir-pdll` compiled a misspelled attribute name on an op that ODS defines,
@@ -564,12 +498,9 @@ C++ under a string, and nothing checks that the two agree before the pattern run
 
 #### 7.1 From an edit to a result
 
-PDL: run `mlir-pdll`, build, run. The generated header holds the pattern as PDL IR text in a C++ string. At run time the generated
-constructor parses it, `FrozenRewritePatternSet` converts it to PDL interpreter IR and builds the bytecode, and the `pdl` and
-`pdl_interp` dialects must be loaded for this.
-
-CREST: run. In [development mode](manual.md#development-mode-default) the `.sls` files are loaded from `CREST_PATH` when the program
-starts. In [boot mode](manual.md#boot-mode-embedded) the files are inside the binary, and a change needs a rebuild.
+PDL: run `mlir-pdll`, build, run. CREST: run. In [development mode](manual.md#development-mode-default) the `.sls` files are
+loaded from `CREST_PATH` when the program starts; in [boot mode](manual.md#boot-mode-embedded) the files are inside the binary, and a
+change needs a rebuild.
 
 #### 7.2 Where an error is reported
 
