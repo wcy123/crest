@@ -38,7 +38,7 @@ Method:
   test programs, with and without `-opt`, the output equals the C++ version.
 - Small PDLL files compiled with `mlir-pdll` of that install, and the same mistakes made in CREST and run with `scheme-mlir`.
   Every output block below was produced by running the program.
-- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of section 8 with one command.
+- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of [section 8](#8-scalability-measured) with one command.
 
 ## Analysis
 
