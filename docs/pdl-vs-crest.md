@@ -664,8 +664,8 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 %v5 = "demo.op2"() : () -> i32
 ```
 
-- **PDL:** it combines the N patterns into one matcher. The matcher looks at the op's name once and goes straight to the pattern
-  for that name, so the work for an op does not depend on N.
+- **Both systems** find the pattern by the op's name: PDL in its combined matcher, CREST in MLIR's table of patterns keyed by root op
+  name. Scenario 1 is therefore the baseline for scenario 2: the cost of an op whose pattern is found at once.
 
 **Scenario 2: N patterns on one root op, told apart by an attribute.** All patterns have root op `demo.root`. Pattern `Pk` matches
 only when the attribute `k` is `k`, and the input ops carry `k = 0 ... N-1` in turn. Each op matches one pattern, and which one is
