@@ -614,6 +614,25 @@ measures what a run costs before the first op.
 Pattern P0 => replace op<demo.never> -> (t: Type) with op<demo.done> -> (t);
 ```
 
+```scheme
+;; CREST (Scheme)
+(define-rewrite-pattern (P0 op rewriter)
+  :if-match %out = demo.never ()
+  :then-let ([!t (mlir::Value::getType %out)])
+  :rewrite %out :with r = demo.done () -> !t)
+(apply-patterns module-op ctx :patterns (("demo.never" P0 1)))
+```
+
+```mlir
+// MLIR generic form: the input (ops of scenario 1; none is a demo.never)
+%v0 = "demo.op0"() : () -> i32
+%v1 = "demo.op1"() : () -> i32
+%v2 = "demo.op2"() : () -> i32
+%v3 = "demo.op3"() : () -> i32
+```
+
+Neither system rewrites an op, so the per-op time is the cost of an op that no pattern wants.
+
 **Scenario 1: N patterns on N different root ops.** Pattern `Pk` has root op `demo.opk`, and the input has ops `demo.op0` ...
 `demo.opN-1`. Each op has exactly one candidate pattern, which matches at once, so the scenario measures the fixed cost of finding,
 matching and rewriting, and whether it grows with N.
