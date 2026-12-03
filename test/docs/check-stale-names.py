@@ -10,7 +10,7 @@ import re
 import sys
 
 NOT_SCHEME_NAMES = {
-    'mlir-opt', 'mlir-tblgen', 'mlir-pdll', 'mlir-translate', 'mlir-22-tools',
+    'mlir-opt', 'mlir-tblgen', 'mlir-pdll', 'mlir-pdll-lsp-server', 'mlir-translate', 'mlir-22-tools',
     'mlir-print-ir-after-all', 'mlir-print-debuginfo', 'mlir-disable-threading', 'mlir-opt-style',
 }
 REMOVED = ['register_binding']
