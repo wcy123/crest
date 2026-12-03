@@ -699,11 +699,11 @@ Pattern P2 => replace op<demo.root> {k = attr<"2 : i64">} -> (t: Type) with op<d
 %v5 = "demo.root"() {k = 2 : i64} : () -> i32
 ```
 
-- **PDL:** the merged matcher checks the op name once, reads the attribute once, and picks the pattern with
-  `pdl_interp.switch_attribute %0 to [0, 1, 2]`. The work for an op does not depend on N.
-- **CREST:** all N patterns are registered for `demo.root` and tried in registration order, `P0`, `P1`, and so on, until one
-  matches. An op with `k = j` fails `j` patterns before `Pj` matches, so an op sees (N - 1) / 2 failed attempts on average. With
-  `CREST_DEBUG_MATCH=1`, N = 5 and 10 ops gave 20 failed attempts, which is 2 × (0 + 1 + 2 + 3 + 4).
+- **PDL:** the combined matcher checks the op name once, reads the attribute once, and goes straight to the pattern for that value.
+  The work for an op does not depend on N.
+- **CREST:** the N patterns have the same root op, so MLIR tries them in turn, `P0`, `P1` and so on, until one matches. An op with
+  `k = j` fails `j` patterns before `Pj` matches, so an op sees (N - 1) / 2 failed attempts on average. With `CREST_DEBUG_MATCH=1`,
+  N = 5 and 10 ops gave 20 failed attempts, which is 2 × (0 + 1 + 2 + 3 + 4).
 
 The per-op time of scenario 2 is therefore the fixed cost of scenario 1 plus (N - 1) / 2 failed attempts.
 
