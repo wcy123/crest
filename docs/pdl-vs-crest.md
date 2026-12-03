@@ -38,7 +38,7 @@ Method:
   test programs, with and without `-opt`, the output equals the C++ version.
 - Small PDLL files compiled with `mlir-pdll` of that install, and the same mistakes made in CREST and run with `scheme-mlir`.
   Every output block below was produced by running the program.
-- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of [section 8](#8-performance-with-many-patterns-measured) with one command.
+- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns, on a boot-mode CREST build; it reproduces the tables of [section 8](#8-performance-with-many-patterns-measured) with one command.
 
 ## Analysis
 
@@ -605,42 +605,43 @@ finds the native patterns of an op by the op's name. The benchmark uses patterns
 - **Input:** M ops spread evenly over the patterns. Every run rewrote all M ops in both systems (the program checks the count).
 - **PDL:** the PDLL is compiled with `mlir-pdll -x=mlir`; a C++ host program loads the PDL IR, freezes the pattern set and calls
   `applyPatternsGreedily`. "Freeze" is the time to convert and build the bytecode.
-- **CREST:** `crest-opt` with a pass that calls `apply-patterns`; the time is the whole process, including the start of Scheme and the
-  load of the library.
+- **CREST:** `crest-opt` of a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other build) with a pass that calls
+  `apply-patterns`; the time is the whole process. For the per-op slope the pattern library is compiled once into
+  `CREST_SCHEME_BINARY_DIR` (`compile-imported-libraries` in a `scheme-mlir` script) and `crest-opt` reads it from there, so loading
+  the library adds no noise. The one-time table also has the library loaded from source, which is what `crest-opt` does by itself.
 - **Per op:** the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. Median of 5 runs.
 
 **Time to match and rewrite one op, in microseconds**
 
 | | N | PDL | CREST |
 |---|---|---|---|
-| Scenario 1 (different root ops) | 10 | 0.8 | 3.2 |
-| | 100 | 1.0 | 4.5 |
-| | 400 | 1.4 | 6.6 |
-| Scenario 2 (one root op) | 10 | 0.8 | 9.0 |
-| | 100 | 0.9 | 61.5 |
-| | 400 | 0.9 | 290.1 |
+| Scenario 1 (different root ops) | 10 | 0.9 | 5.1 |
+| | 100 | 1.0 | 5.6 |
+| | 400 | 1.4 | 5.9 |
+| Scenario 2 (one root op) | 10 | 0.9 | 9.1 |
+| | 100 | 0.9 | 63.3 |
+| | 400 | 0.9 | 278.8 |
 
-In scenario 1 both grow slowly with N (PDL 0.8 to 1.4 µs, CREST 3.2 to 6.6 µs from N = 10 to N = 400): native patterns are found by the root op's name. In scenario 2 CREST grows with N, about
-0.7 µs for each pattern that is tried and fails, because all N patterns have the same root op and each one is tried in turn. PDL
-stays at 0.9 µs: its matcher tests the op name once, reads the attribute once and picks the pattern with one `switch_attribute`
-(seen in the output of `mlir-opt -convert-pdl-to-pdl-interp`).
+In scenario 1 PDL grows slowly with N (0.9 to 1.4 µs from N = 10 to N = 400) and CREST stays at 5 to 6 µs: native patterns are found by
+the root op's name. In scenario 2 CREST grows with N, about 0.7 µs for each pattern that is tried and fails, because all N patterns
+have the same root op and each one is tried in turn. PDL stays at 0.9 µs: its matcher tests the op name once, reads the attribute once
+and picks the pattern with one `switch_attribute` (seen in the output of `mlir-opt -convert-pdl-to-pdl-interp`).
 
 **One-time cost before the first op, in milliseconds (scenario 1, M = 200)**
 
-| N | PDL: freeze | CREST: whole process |
-|---|---|---|
-| 1 pattern that never matches | 0.2 | 406 |
-| 10 | 0.3 | 442 |
-| 100 | 1.7 | 1062 |
-| 400 | 7.2 | 4863 |
+| N | PDL: freeze | CREST: from source | CREST: precompiled |
+|---|---|---|---|
+| 1 pattern that never matches | 0.2 | 97 | 96 |
+| 10 | 0.3 | 143 | 98 |
+| 100 | 1.8 | 784 | 100 |
+| 400 | 7.1 | 4948 | 149 |
 
-CREST's time has about 0.4 s for the start of the process and the load of one pattern, and about 11 ms for each further pattern. It
-is paid at every run: for 400 patterns, a second run and a run with an empty `CREST_SCHEME_BINARY_DIR` both took 4.9 s, and no
-compiled file was written. The PDL time leaves out the C++ build, `mlir-pdll` and the start of the process.
+CREST from source has about 0.1 s for the start of the process and the load of one pattern, and about 12 ms for each further pattern.
+`crest-opt` does not write a compiled library by itself, so this is paid at every run. With the library compiled once beforehand,
+400 patterns start in 0.15 s. The PDL time leaves out the C++ build, `mlir-pdll` and the start of the process.
 
 Limits: the patterns are small and alike in shape; the ops are unregistered, in one input, on one machine; the two systems are timed by
-different harnesses, so the growth with N is comparable and the absolute numbers across columns are not; the CREST one-time cost was
-measured in development mode.
+different harnesses, so the growth with N is comparable and the absolute numbers across columns are not; the CREST times are for a boot-mode build.
 
 ### 9. Dependencies and fit with MLIR
 
@@ -672,9 +673,9 @@ measured in development mode.
 | Error locations | `.pdll` line; inside the string for attribute text (7.2) | pattern file line; wrong kind is `invalid foreign-procedure argument` (7.2) |
 | A pattern does not match | silent; matcher readable as IR; interpreter trace needs an assertions build (7.3) | `CREST_DEBUG_MATCH=1` prints the failed check and the op (7.3) |
 | Editor | `mlir-pdll-lsp-server` (7.4) | none (7.4) |
-| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 290 µs per op at N = 400, about 0.7 µs per pattern (8) |
-| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 6.6 µs per op at N = 400 (8) |
-| Start-up with 400 patterns | 7.2 ms freeze (8) | 4.9 s, at every run (8) |
+| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 279 µs per op at N = 400, about 0.7 µs per pattern (8) |
+| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 5.9 µs per op at N = 400 (8) |
+| Start-up with 400 patterns | 7.1 ms freeze (8) | 4.9 s from source at every run; 0.15 s precompiled (8) |
 | Dependencies | MLIR only, with the PDL interpreter inside it (9) | Chez Scheme and a binding layer (9) |
 | Change to MLIR | PDL code in the pattern classes (9) | none (9) |
 

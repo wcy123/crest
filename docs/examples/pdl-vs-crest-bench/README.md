@@ -5,7 +5,8 @@ Produces the two tables of [pdl-vs-crest.md](../../pdl-vs-crest.md#8-performance
 ## Requirements
 
 - An LLVM 23 install with MLIR: `$LLVM_INSTALL/lib/cmake/mlir` and `$LLVM_INSTALL/bin/mlir-pdll`.
-- A CREST build against the same LLVM, with `$CREST_BUILD_DIR/tools/crest-opt/crest-opt`.
+- A CREST build against the same LLVM in boot mode (`-DCREST_EMBED_SCHEME_BOOT=ON`), with `tools/crest-opt/crest-opt` and
+  `tools/scheme-mlir/scheme-mlir` in `$CREST_BUILD_DIR`. The scripts refuse any other build.
 - CMake, a C++17 compiler and Python 3.
 
 ## Run
@@ -15,7 +16,7 @@ LLVM_INSTALL=<llvm install> CREST_BUILD_DIR=<crest build> ./reproduce.sh
 ```
 
 `reproduce.sh` builds the PDL host program in `$WORK` (a temporary directory unless `WORK` is set), runs all cases, and prints the
-two tables as Markdown. It took 4.4 minutes on the reference machine. It stops with an error if either system rewrites a number of ops other than
+two tables as Markdown. It took 2.5 minutes on the reference machine. It stops with an error if either system rewrites a number of ops other than
 the expected one.
 
 ## What is run
@@ -32,14 +33,16 @@ Each case runs with M = 200, 2000 and 20000 ops in the input, 5 times each, and 
   `pdlbench.cpp`) loads the PDL IR and the input, freezes the pattern set and calls `applyPatternsGreedily`. It reports the freeze
   time and the apply time.
 - **CREST:** `gen.py` writes the same patterns as a CREST library; `crest-opt` runs a pass that applies them. The time is the whole
-  process, including the start of Scheme and the load of the library.
-- **Per op** is the slope of the time between M = 2000 and M = 20000, so one-time costs drop out.
-- **One-time cost** is the PDL freeze time and the CREST whole-process time at M = 200.
+  process. The library is compiled once into a cache directory (`compile-imported-libraries` in a `scheme-mlir` script) and
+  `crest-opt` reads it through `CREST_SCHEME_BINARY_DIR`; without that, `crest-opt` expands and compiles the library from source at
+  every run.
+- **Per op** is the slope of the time between M = 2000 and M = 20000 with the precompiled library, so loading it adds no noise.
+- **One-time cost** is the PDL freeze time and the CREST whole-process time at M = 200, from source and precompiled.
 
 `python3 run.py SCENARIO N` runs one case (with the same environment variables as `reproduce.sh` sets: `WORK`, `LLVM_INSTALL`,
 `CREST_BUILD_DIR`, `PDLBENCH`).
 
 ## Reference run
 
-The numbers in the note come from LLVM 23.1.5 (release build), Linux 5.15, AMD EPYC, 64 cores. Times on another machine differ; the
+The numbers in the note come from LLVM 23.1.5 (release build), a boot-mode CREST build (RelWithDebInfo), Linux 5.15, AMD EPYC, 64 cores. Times on another machine differ; the
 growth with N is what to compare.
