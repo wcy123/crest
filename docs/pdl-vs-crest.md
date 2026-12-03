@@ -666,7 +666,6 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 
 - **PDL:** the merged matcher starts with `pdl_interp.switch_operation_name of %arg0 to ["demo.op0", "demo.op1", "demo.op2"]`, so
   the op name picks the branch, and the branch reaches `record_match` for one pattern.
-- **CREST:** no pattern fails: the one pattern registered for the op's name matches.
 
 **Scenario 2: N patterns on one root op, told apart by an attribute.** All patterns have root op `demo.root`. Pattern `Pk` matches
 only when the attribute `k` is `k`, and the input ops carry `k = 0 ... N-1` in turn. Each op matches one pattern, and which one is
