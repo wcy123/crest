@@ -618,7 +618,9 @@ generates for N = 3 and M = 6.
 
 #### 8.2 Scenario 0: no pattern ever matches (start-up only)
 
-One pattern whose root op `demo.never` does not occur in the input. It measures what a run costs before the first op.
+One pattern whose root op `demo.never` does not occur in the input. The pattern is created, the driver visits the M ops, and no op is
+matched or rewritten. The scenario is the baseline for the cost of a run before the first op (the process start and one pattern), so
+only that one-time cost is reported.
 
 ```pdll
 // PDLL
