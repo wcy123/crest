@@ -663,7 +663,9 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 - **Both systems** find the pattern by the op's name: PDL in its combined matcher, CREST in MLIR's table of patterns keyed by root op
   name. Scenario 1 is therefore the baseline for scenario 2: the cost of an op whose pattern is found at once.
 
-**Results.** Time to match and rewrite one op, in microseconds:
+##### 8.2.1 Per-op time
+
+Time to match and rewrite one op, in microseconds:
 
 | N | PDL | CREST |
 |---|---|---|
@@ -673,7 +675,9 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 
 PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 4.4 to 5.9 µs.
 
-Creation time of the N patterns, in milliseconds. It does not depend on how the patterns are told apart, so it is measured in this
+##### 8.2.2 Creation time
+
+Time to create the N patterns, in milliseconds. It does not depend on how the patterns are told apart, so it is measured in this
 scenario only:
 
 | N | PDL | CREST: from source | CREST: precompiled |
@@ -728,7 +732,9 @@ Pattern P2 => replace op<demo.root> {k = attr<"2 : i64">} -> (t: Type) with op<d
 
 The per-op time of scenario 2 is therefore the fixed cost of scenario 1 plus (N - 1) / 2 failed attempts.
 
-**Results.** Time to match and rewrite one op, in microseconds:
+##### 8.3.1 Per-op time
+
+Time to match and rewrite one op, in microseconds:
 
 | N | PDL | CREST |
 |---|---|---|
