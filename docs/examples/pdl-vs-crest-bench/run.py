@@ -22,7 +22,7 @@ def cpu_run(cmd, env=None):
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     return ((after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)) * 1000, r
 
-SIZES = (0, 2000, 20000)   # the first is the empty input used for the start-up cost
+SIZES = (0, 2000, 20000)   # the first is the empty input used for the creation time
 
 
 def require_boot_mode():
@@ -65,8 +65,8 @@ def run_crest(inp, lib, cache, want):
 
 
 def case(scenario, n):
-    """Returns the whole-process time of the PDL host and of crest-opt (from source and precompiled) on the empty input,
-    in ms, and the per-op slope of PDL and of CREST (precompiled library), in microseconds."""
+    """Returns the whole-process CPU time of the PDL host and of crest-opt (from source and precompiled) on the empty input,
+    in ms (the creation time is its difference to scenario 0), and the per-op slope of PDL and of CREST (precompiled library), in microseconds."""
     dirs = {}
     for m in SIZES:
         d = f"{WORK}/s{scenario}_n{n}_m{m}"
@@ -110,7 +110,7 @@ def main():
     print("\nScenario 0, whole process (CPU time) on the empty input with no pattern, in milliseconds\n")
     print("| PDL host | crest-opt |\n|---|---|")
     print(f"| {base['pdl']:.1f} | {base['source']:.0f} |")
-    print("\nScenario 1, extra time of the whole process (CPU time) over scenario 0, same empty input, in milliseconds\n")
+    print("\nScenario 1, creation time of the N patterns: the extra CPU time of the whole process over scenario 0, same empty input, in milliseconds\n")
     print("| N | PDL | CREST: from source | CREST: precompiled |\n|---|---|---|---|")
     for n, c in s1.items():
         print(f"| {n} | {c['pdl'] - base['pdl']:.1f} | {c['source'] - base['source']:.0f} | {c['cached'] - base['source']:.0f} |")

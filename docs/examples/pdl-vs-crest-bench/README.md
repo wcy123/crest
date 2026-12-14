@@ -42,9 +42,9 @@ Each case runs with M = 0, 2000 and 20000 ops in the input, 5 times each, and us
   every run.
 - **Per op** is the slope of the time between M = 2000 and M = 20000 (CREST with the precompiled library), so loading it adds no
   noise.
-- **Start-up cost** is the whole-process time on the input with no op (M = 0), minus the same for scenario 0. Each program pays its
-  own process start, and for CREST the start of the Scheme interpreter, in scenario 0, so the difference is the cost of the N
-  patterns. CREST is given from source and precompiled.
+- **Creation time** of the N patterns is the whole-process time on the input with no op (M = 0), minus the same for scenario 0. Each
+  program pays its own process start, and CREST the start of the Scheme interpreter, in scenario 0, so the difference is the time to
+  create the N patterns, which are never applied. CREST is given from source and precompiled.
 
 `python3 run.py SCENARIO N` runs one case (with the same environment variables as `reproduce.sh` sets: `WORK`, `LLVM_INSTALL`,
 `CREST_BUILD_DIR`, `PDLBENCH`).
