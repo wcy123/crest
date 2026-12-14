@@ -637,9 +637,9 @@ generates for N = 3 and M = 6.
 
 #### 8.2 Scenario 0: create N patterns, apply none
 
-The N patterns are created and nothing is applied: no op is matched or rewritten, so only the creation time is measured. The
-patterns are the same as in scenario 1 (section 8.3), shown here for N = 3, because creating them does not depend on how they are
-told apart.
+The N patterns `P0` ... `PN-1` are created and nothing is applied: no op is matched or rewritten, so only the creation time is
+measured. The patterns are the same as in scenario 1 (section 8.3), shown here for N = 3, because creating them does not depend on how
+they are told apart.
 
 **PDL:** the patterns are written in PDLL. `mlir-pdll` writes them as PDL IR text, which is part of the executable. At run time the
 generated code parses the text, registers it and converts it to bytecode. This is what is timed (the host program of the benchmark
@@ -696,7 +696,7 @@ patterns are used.
 
 #### 8.3 Scenario 1: N patterns on N different root ops
 
-Pattern `Pj` has root op `demo.opj`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
+N patterns `P0` ... `PN-1`: pattern `Pj` has root op `demo.opj`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
 which matches at once, so the scenario measures the fixed cost of finding, matching and rewriting, and whether it grows with N.
 
 ```pdll
@@ -741,7 +741,7 @@ PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 4
 
 #### 8.4 Scenario 2: N patterns on one root op, told apart by an attribute
 
-All patterns have root op `demo.root`. Pattern `Pj` matches only when the attribute `k` of the op is `j`, and the input ops carry `k = 0 ... N-1`
+N patterns `P0` ... `PN-1`, all with root op `demo.root`. Pattern `Pj` matches only when the attribute `k` of the op is `j`, and the input ops carry `k = 0 ... N-1`
 in turn. Each op matches one pattern, and which one is decided by a value, not by the op name, so the scenario measures the cost of a
 pattern that is tried and fails.
 
