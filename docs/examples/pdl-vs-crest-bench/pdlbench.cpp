@@ -28,24 +28,27 @@ int main(int argc, char** argv) {
   ctx.loadAllAvailableDialects();
   double t0 = nowMs();
   OwningOpRef<ModuleOp> pdlModule = parseSourceFile<ModuleOp>(argv[1], &ctx);
+  double t1 = nowMs();
   OwningOpRef<ModuleOp> input = parseSourceFile<ModuleOp>(argv[2], &ctx);
   if (!pdlModule || !input) {
     return 3;
   }
-  double t1 = nowMs();
+  double t2 = nowMs();
   RewritePatternSet patterns(&ctx);
   patterns.add(PDLPatternModule(std::move(pdlModule)));
   FrozenRewritePatternSet frozen(std::move(patterns));
-  double t2 = nowMs();
-  (void)applyPatternsGreedily(*input, frozen);
   double t3 = nowMs();
+  (void)applyPatternsGreedily(*input, frozen);
+  double t4 = nowMs();
   unsigned done = 0;
   input->walk([&](Operation* op) {
     if (op->getName().getStringRef() == "demo.done") {
       ++done;
     }
   });
-  std::printf("parse_ms=%.1f freeze_ms=%.1f apply_ms=%.1f rewritten=%u\n",
-              t1 - t0, t2 - t1, t3 - t2, done);
+  // create_ms: parse the PDL IR text of the patterns, then convert it to
+  // bytecode and register it.
+  std::printf("create_ms=%.1f apply_ms=%.1f rewritten=%u\n",
+              (t1 - t0) + (t3 - t2), t4 - t3, done);
   return 0;
 }

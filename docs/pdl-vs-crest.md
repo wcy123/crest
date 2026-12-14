@@ -604,7 +604,7 @@ finds the native patterns of an op by the op's name. The benchmark measures two 
   bytecode and registering it. For CREST it is loading the pattern library and creating the pattern set.
 - **Per-op time:** the time to match and rewrite one op.
 
-Three scenarios are measured. Each scenario below is followed by its results.
+Two scenarios are measured. Each scenario below is followed by its results.
 
 #### 8.1 Method
 
@@ -612,55 +612,23 @@ Every pattern replaces its root op with a `demo.done` op of the same result type
 spread evenly over the patterns, and every op is rewritten once. The examples in the scenarios are the files the benchmark
 generates for N = 3 and M = 6.
 
-- **Time** is CPU time (user plus system) of the process, because the machine may be loaded by other work. Median of 5 runs.
-- **PDL:** the PDLL is compiled with `mlir-pdll -x=mlir`; a C++ host program loads the PDL IR text, converts the pattern set to
-  bytecode ("freeze") and calls `applyPatternsGreedily`. The per-op time is measured inside the host; the creation time is taken from
-  the CPU time of the whole host process.
-- **CREST:** the CREST host is a program of a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other build) that
-  runs a Scheme pass calling `apply-patterns`. The per-op time and the creation time are taken from the CPU time of the whole process.
-  For the per-op time the pattern library is compiled once, ahead of time, into a cache directory (`CREST_SCHEME_BINARY_DIR`), so
-  loading the library adds no noise. The creation time is given from source, which is what the host does by itself, and precompiled.
-- **Per op:** the slope of the time between M = 2000 and M = 20000, so one-time costs drop out.
-- **Creation time:** the CPU time of the whole process on an input with no op, minus the same for scenario 0 (no pattern). Both
-  systems pay their process start in scenario 0, and CREST also starts its Scheme interpreter there, so the difference is the time to
-  create the N patterns and nothing else. No op is matched, so the patterns are created and never applied.
+- **Time** is CPU time (user plus system), because the machine may be loaded by other work. Median of 5 runs.
+- **Creation time** is measured inside each running program, so the start of the program is not in it.
+  - **PDL:** from before the PDL IR text of the patterns is parsed until the pattern set is converted to bytecode and registered. The
+    parse of the input is not in it.
+  - **CREST:** from before the pattern library is loaded until the pattern set is created (one callable and one registration for each
+    pattern), in one Scheme program. It is given from source, which is what CREST does by itself, and precompiled: the library
+    compiled once, ahead of time, into a cache directory (`CREST_SCHEME_BINARY_DIR`). The start of CREST's Scheme interpreter is not
+    in it.
+- **Per-op time** is the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. For PDL the time is measured
+  inside the host program, around `applyPatternsGreedily`. For CREST it is the CPU time of the whole host process (a program of a
+  boot-mode build, `CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other build) that runs a Scheme pass calling
+  `apply-patterns`, with the library precompiled so that loading it adds no noise.
+- **PDL host:** the PDLL is compiled with `mlir-pdll -x=mlir`, and a C++ host program loads the PDL IR text and calls
+  `applyPatternsGreedily`.
 - **Check:** every run rewrote all M ops in both systems (the program checks the count).
 
-#### 8.2 Scenario 0: no pattern (the baseline of the creation time)
-
-**What it is.** The program runs with an empty pattern set on an input with no op. Nothing is created, matched or rewritten.
-
-**Why.** The creation time of N patterns is the CPU time of the process with N patterns minus the CPU time of the process with none.
-Scenario 0 is the "with none" term. It holds what a program pays before it has any pattern: the process start and, for CREST, the
-start of the Scheme interpreter.
-
-```pdll
-// PDLL
-// (an empty file: no pattern)
-```
-
-```scheme
-;; CREST (Scheme)
-(apply-patterns module-op ctx :patterns ())
-```
-
-```mlir
-// MLIR generic form: the input
-func.func @f() {
-  return
-}
-```
-
-**Results.** CPU time of the whole process, in milliseconds:
-
-| PDL | CREST |
-|---|---|
-| 3.3 | 103 |
-
-Almost all of CREST's baseline is the start of the Scheme interpreter. PDL has no such step, because its interpreter is part of
-MLIR. This cost does not depend on N, and it is not in the creation times below, because it is subtracted.
-
-#### 8.3 Scenario 1: N patterns on N different root ops
+#### 8.2 Scenario 1: N patterns on N different root ops
 
 Pattern `Pk` has root op `demo.opk`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
 which matches at once, so the scenario measures the fixed cost of finding, matching and rewriting, and whether it grows with N.
@@ -699,25 +667,26 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 
 | N | PDL | CREST |
 |---|---|---|
-| 10 | 0.8 | 4.7 |
-| 100 | 1.0 | 5.7 |
-| 400 | 1.5 | 6.0 |
+| 10 | 0.8 | 4.4 |
+| 100 | 1.0 | 4.9 |
+| 400 | 1.4 | 5.9 |
 
-PDL grows slowly with N (0.8 to 1.5 µs from N = 10 to N = 400) and CREST stays at 5 to 6 µs.
+PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 4.4 to 5.9 µs.
 
-Creation time of the N patterns, the extra CPU time over scenario 0, in milliseconds:
+Creation time of the N patterns, in milliseconds. It does not depend on how the patterns are told apart, so it is measured in this
+scenario only:
 
 | N | PDL | CREST: from source | CREST: precompiled |
 |---|---|---|---|
-| 10 | 2.6 | 44 | 0 |
-| 100 | 9.4 | 750 | 10 |
-| 400 | 26.9 | 5371 | 49 |
+| 10 | 2.0 | 37 | 3.3 |
+| 100 | 8.3 | 734 | 10.9 |
+| 400 | 24.2 | 5259 | 43.4 |
 
-CREST from source takes about 13 ms for each pattern: CREST does not write a compiled library by itself, so the library is
-expanded and compiled at every run. With the library compiled once beforehand, creating 400 patterns takes 49 ms. PDL's creation time
-is the parse of the PDL IR text, the conversion to bytecode and the registration; the C++ build and `mlir-pdll` are not in it.
+PDL creates 400 patterns in 24 ms: the parse of the PDL IR text, the conversion to bytecode and the registration. The C++ build and
+`mlir-pdll` are not in it. CREST from source takes about 13 ms for each pattern: CREST does not write a compiled library by itself,
+so the library is expanded and compiled at every run. With the library compiled once beforehand, creating 400 patterns takes 43 ms.
 
-#### 8.4 Scenario 2: N patterns on one root op, told apart by an attribute
+#### 8.3 Scenario 2: N patterns on one root op, told apart by an attribute
 
 All patterns have root op `demo.root`. Pattern `Pk` matches only when the attribute `k` is `k`, and the input ops carry `k = 0 ... N-1`
 in turn. Each op matches one pattern, and which one is decided by a value, not by the op name, so the scenario measures the cost of a
@@ -763,18 +732,19 @@ The per-op time of scenario 2 is therefore the fixed cost of scenario 1 plus (N 
 
 | N | PDL | CREST |
 |---|---|---|
-| 10 | 0.9 | 9.0 |
-| 100 | 0.9 | 60.8 |
-| 400 | 0.9 | 284.4 |
+| 10 | 0.8 | 9.1 |
+| 100 | 0.9 | 60.3 |
+| 400 | 0.9 | 279.2 |
 
-PDL stays at 0.9 µs. CREST grows with N because of the failed attempts. Taking scenario 1 as the fixed cost, a failed attempt costs
-(60.8 - 5.7) / 49.5 = 1.1 µs at N = 100 and (284.4 - 6.0) / 199.5 = 1.4 µs at N = 400.
+PDL stays at 0.9 µs or less. CREST grows with N because of the failed attempts. Taking scenario 1 as the fixed cost, a failed attempt
+costs (60.3 - 4.9) / 49.5 = 1.1 µs at N = 100 and (279.2 - 5.9) / 199.5 = 1.4 µs at N = 400.
 
-#### 8.5 Limits
+#### 8.4 Limits
 
 The patterns are small and alike in shape; the ops are unregistered, in one input, on one machine, which was loaded by other work
-(CPU time was used for that reason); the two systems are timed by different programs, so the growth with N and the creation
-time over scenario 0 are comparable, and the per-op numbers across columns less so; the CREST times are for a boot-mode build.
+(CPU time was used for that reason). The creation time of each system is measured inside the running program. The per-op times are
+measured by different programs, so the growth with N is comparable and the numbers across columns less so. The CREST times are for a
+boot-mode build.
 
 ### 9. Dependencies and fit with MLIR
 
@@ -806,9 +776,9 @@ time over scenario 0 are comparable, and the per-op numbers across columns less 
 | Error locations | `.pdll` line; inside the string for attribute text (7.2) | pattern file line; wrong kind is `invalid foreign-procedure argument` (7.2) |
 | A pattern does not match | silent; matcher readable as IR; interpreter trace needs an assertions build (7.3) | `CREST_DEBUG_MATCH=1` prints the failed check and the op (7.3) |
 | Editor | `mlir-pdll-lsp-server` (7.4) | none (7.4) |
-| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 284 µs per op at N = 400, about 1.4 µs for each failed attempt (8) |
-| Many patterns, different root ops | 1.5 µs per op at N = 400 (8) | 6.0 µs per op at N = 400 (8) |
-| Creating 400 patterns | 27 ms (8) | 5.4 s from source, at every run; 49 ms precompiled (8) |
+| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 279 µs per op at N = 400, about 1.4 µs for each failed attempt (8) |
+| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 5.9 µs per op at N = 400 (8) |
+| Creating 400 patterns | 24 ms (8) | 5.3 s from source, at every run; 43 ms precompiled (8) |
 | Dependencies | MLIR only, with the PDL interpreter inside it (9) | Chez Scheme and a binding layer (9) |
 | Change to MLIR | PDL code in the pattern classes (9) | none (9) |
 
