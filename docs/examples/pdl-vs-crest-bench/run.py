@@ -63,23 +63,26 @@ def crest_create(lib, cache):
 
 
 def crest_apply(inp, lib, cache, want):
-    """Median CPU time of the whole CREST host process that applies the patterns to `inp`, in ms."""
+    """Median CPU time of the apply-patterns call inside the CREST pass, in ms (printed by the pass, see gen.py)."""
     times = []
     for _ in range(RUNS):
         env = dict(os.environ, CREST_PATH=lib, CREST_SCHEME_BINARY_DIR=cache)
-        cpu, r = cpu_run([CREST_OPT, "-allow-unregistered-dialect", "--crest-pass=passes=passes/bench", inp], env)
-        times.append(cpu)
+        _, r = cpu_run([CREST_OPT, "-allow-unregistered-dialect", "--crest-pass=passes=passes/bench", inp], env)
+        times.append(float(re.search(r"apply_ms=([\d.]+)", r.stderr).group(1)))
         if r.stdout.count("demo.done") != want:
             raise SystemExit(f"CREST rewrote {r.stdout.count('demo.done')} ops, expected {want}, in {inp}")
     return statistics.median(times)
 
 
 def crest_expansion(lib):
-    """Returns the CPU time of the macro expansion of the library alone, and of expansion plus compilation (see expand.ss), in ms."""
+    """Returns the median CPU time of the macro expansion of the library alone, and of expansion plus compilation (see expand.ss), in ms."""
     env = dict(os.environ, CREST_PATH=lib + ":" + SCHEME_DIR)
-    _, r = cpu_run([SCHEME_MLIR, HERE + "/expand.ss", lib + "/passes/create.sls"], env)
-    m = re.search(r"expand_ms=([\d.]+) eval_ms=([\d.]+)", r.stdout)
-    return float(m.group(1)), float(m.group(2))
+    runs = []
+    for _ in range(3):
+        _, r = cpu_run([SCHEME_MLIR, HERE + "/expand.ss", lib + "/passes/create.sls"], env)
+        m = re.search(r"expand_ms=([\d.]+) eval_ms=([\d.]+)", r.stdout)
+        runs.append((float(m.group(1)), float(m.group(2))))
+    return statistics.median(x for x, _ in runs), statistics.median(y for _, y in runs)
 
 
 def case(scenario, n):
@@ -100,7 +103,7 @@ def case(scenario, n):
     for m in SIZES:
         pdl_create, apply[m] = pdl(dirs[m], m)
         cpu[m] = crest_apply(dirs[m] + "/in.mlir", lib, cache, m)
-        print(f"  scenario {scenario} N={n:3d} M={m:5d}: PDL apply {apply[m]:7.1f} ms; CREST host {cpu[m]:8.1f} ms", flush=True)
+        print(f"  scenario {scenario} N={n:3d} M={m:5d}: apply, PDL {apply[m]:7.1f} ms; CREST {cpu[m]:7.1f} ms", flush=True)
     lo, hi = SIZES
     expansion = crest_expansion(lib) if scenario == 1 and n == 400 else None
     return {"pdl_create": pdl_create, "source": from_source, "expansion": expansion,

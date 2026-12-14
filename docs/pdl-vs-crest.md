@@ -668,15 +668,16 @@ the interpreter or the loading of the boot file.
 
 | N | PDL | CREST: from source | CREST: from the boot file |
 |---|---|---|---|
-| 10 | 1.8 | 36 | 0.0 |
-| 100 | 8.0 | 732 | 0.2 |
-| 400 | 26.1 | 5255 | 1.0 |
+| 10 | 2.1 | 40 | 0.0 |
+| 100 | 7.8 | 785 | 0.2 |
+| 400 | 25.2 | 5320 | 1.0 |
 
 - **From source** takes about 13 ms for each pattern, and almost all of it is macro expansion: for 400 patterns expansion alone takes
-  5329 ms of 5340 ms. It is paid at every run.
+  5562 ms, and expansion, compilation and definition together 5665 ms (the median of three runs, after one untimed expansion). It is
+  paid at every run.
 - **From the boot file** has no macro expansion at run time, because it was done when the executable was built, and the creation of
   the pattern set is 1 ms for 400 patterns.
-- **PDL** parses and converts its IR text at run time: 26 ms for 400 patterns.
+- **PDL** parses and converts its IR text at run time: 25 ms for 400 patterns.
 
 Not in the creation time: the embedded patterns make the boot image 740 KB larger (about 1.8 KB for each pattern) and add 3, 16 and 58
 ms to the start of the process for N = 10, 100 and 400. That is the cost of loading the boot file, and it is paid whether or not the
@@ -732,20 +733,21 @@ op has exactly one candidate pattern, and every op is rewritten once (M = 6 in t
 
 - **PDL:** inside a C++ host program, around `applyPatternsGreedily`. The PDLL is compiled with `mlir-pdll -x=mlir` and the host loads
   the PDL IR text.
-- **CREST:** the CPU time of the whole host process, which runs a Scheme pass calling `apply-patterns`. The CREST build must be a
-  boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`); the script refuses any other. The pattern library is compiled once beforehand, so
-  loading it adds no noise.
+- **CREST:** inside the Scheme pass, around the `apply-patterns` call, which creates the pattern set and calls
+  `applyPatternsGreedily`, the same MLIR call as in the PDL host. Creating the pattern set does not depend on M, so it drops out of
+  the slope. The pass runs in a host program of a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other). The
+  parsing, verifying and printing of the module are not in the time on either side.
 - Every run rewrote all M ops in both systems (the program checks the count).
 
 **Results.** Time to match and rewrite one op, in microseconds:
 
 | N | PDL | CREST |
 |---|---|---|
-| 10 | 0.8 | 4.4 |
-| 100 | 1.0 | 5.0 |
-| 400 | 1.4 | 5.7 |
+| 10 | 0.8 | 2.4 |
+| 100 | 1.0 | 3.2 |
+| 400 | 1.4 | 4.0 |
 
-PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 4.4 to 5.7 µs.
+PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 2.4 to 4.0 µs.
 
 #### 8.3 Scenario 2: N patterns on one root op, told apart by an attribute
 
@@ -804,28 +806,29 @@ is matched by exactly one pattern, the `Pj` with j = k, and every op is rewritte
 
 - **PDL:** inside a C++ host program, around `applyPatternsGreedily`. The PDLL is compiled with `mlir-pdll -x=mlir` and the host loads
   the PDL IR text.
-- **CREST:** the CPU time of the whole host process, which runs a Scheme pass calling `apply-patterns`. The CREST build must be a
-  boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`); the script refuses any other. The pattern library is compiled once beforehand, so
-  loading it adds no noise.
+- **CREST:** inside the Scheme pass, around the `apply-patterns` call, which creates the pattern set and calls
+  `applyPatternsGreedily`, the same MLIR call as in the PDL host. Creating the pattern set does not depend on M, so it drops out of
+  the slope. The pass runs in a host program of a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other). The
+  parsing, verifying and printing of the module are not in the time on either side.
 - Every run rewrote all M ops in both systems (the program checks the count).
 
 **Results.** Time to match and rewrite one op, in microseconds:
 
 | N | PDL | CREST |
 |---|---|---|
-| 10 | 0.8 | 8.8 |
-| 100 | 0.9 | 61.1 |
-| 400 | 0.9 | 279.9 |
+| 10 | 0.9 | 6.8 |
+| 100 | 0.9 | 58.8 |
+| 400 | 0.9 | 278.9 |
 
 PDL stays at 0.9 µs or less. CREST grows with N because of the failed attempts. Taking scenario 1 as the fixed cost, a failed attempt
-costs (61.1 - 5.0) / 49.5 = 1.1 µs at N = 100 and (279.9 - 5.7) / 199.5 = 1.4 µs at N = 400.
+costs (58.8 - 3.2) / 49.5 = 1.1 µs at N = 100 and (278.9 - 4.0) / 199.5 = 1.4 µs at N = 400.
 
 #### 8.4 Limits
 
 The patterns are small and alike in shape; the ops are unregistered, in one input, on one machine, which was loaded by other work
-(CPU time was used for that reason). The added process start of the embedded patterns is a difference between two processes, with about
-6 ms of spread between runs. The per-op times are measured by different programs, so the growth with N is comparable and the numbers
-across columns less so. The CREST times are for a boot-mode build.
+(CPU time was used for that reason). The per-op times of both systems are timed in the running program around the same MLIR call,
+`applyPatternsGreedily`, but in different host programs. The added process start of the embedded patterns is a difference between two
+processes, with about 6 ms of spread between runs. The CREST times are for a boot-mode build.
 
 ### 9. Dependencies and fit with MLIR
 
@@ -857,9 +860,9 @@ across columns less so. The CREST times are for a boot-mode build.
 | Error locations | `.pdll` line; inside the string for attribute text (7.2) | pattern file line; wrong kind is `invalid foreign-procedure argument` (7.2) |
 | A pattern does not match | silent; matcher readable as IR; interpreter trace needs an assertions build (7.3) | `CREST_DEBUG_MATCH=1` prints the failed check and the op (7.3) |
 | Editor | `mlir-pdll-lsp-server` (7.4) | none (7.4) |
-| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 280 µs per op at N = 400, about 1.4 µs for each failed attempt (8) |
-| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 5.7 µs per op at N = 400 (8) |
-| Creating 400 patterns | 26 ms at run time (8) | from the boot file: 1 ms; from source: 5.3 s, almost all macro expansion (8) |
+| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 279 µs per op at N = 400, about 1.4 µs for each failed attempt (8) |
+| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 4.0 µs per op at N = 400 (8) |
+| Creating 400 patterns | 25 ms at run time (8) | from the boot file: 1 ms; from source: 5.3 s, almost all macro expansion (8) |
 | Dependencies | MLIR only, with the PDL interpreter inside it (9) | Chez Scheme and a binding layer (9) |
 | Change to MLIR | PDL code in the pattern classes (9) | none (9) |
 

@@ -52,8 +52,10 @@ measurement is the median of 5 runs.
 
 - **PDL:** `pdlbench` prints `apply_ms`, measured around `applyPatternsGreedily`. `gen.py` writes the patterns as PDLL and
   `mlir-pdll -x=mlir` compiles them to PDL IR.
-- **CREST:** the CPU time of the whole `crest-opt` process, which runs a pass that applies the patterns of `(passes bench)`. The
-  library is precompiled, so loading it adds no noise.
+- **CREST:** the pass of `(passes bench)`, run by `crest-opt`, times its own `apply-patterns` call with the CPU clock of the process and
+  prints `apply_ms` on the error port. `apply-patterns` creates the pattern set and calls `applyPatternsGreedily`, the same call as the
+  PDL host; the creation does not depend on M, so it drops out of the slope. The parsing, verifying and printing of the module are
+  not in the time. The library is compiled once beforehand only to keep the runs short.
 
 `crest-opt` starts the Scheme interpreter only when a pass runs; without a pass it takes about 6 ms of CPU time.
 

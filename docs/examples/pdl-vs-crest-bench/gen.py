@@ -29,12 +29,23 @@ open(out + "/crest/passes/bench.sls", "w").write(f"""#!r6rs
           (only (mlir IR Value) mlir::Value::getType)
           (only (mlir IR Operation) mlir::Operation::getContext)
           (only (mlir IR BuiltinAttributes) mlir::IntegerAttr::getValue)
-          (only (mlir IR MLIRContext) with-current-MLIRContext))
+          (only (mlir IR MLIRContext) with-current-MLIRContext)
+          (only (chezscheme) current-time time-second time-nanosecond))
 {chr(10).join(sls)}
+  (define (cpu-ms)
+    (let ([t (current-time 'time-process)])
+      (+ (* 1000.0 (time-second t)) (/ (time-nanosecond t) 1e6))))
+  ;; the CPU time of apply-patterns (it creates the pattern set and calls applyPatternsGreedily), printed on the error port
   (define-pass-entry-point (module-op)
     (let ([ctx (mlir::Operation::getContext module-op)])
       (with-current-MLIRContext ctx
-        (apply-patterns module-op ctx :patterns ({" ".join(roots)}))))))
+        (let ([start (cpu-ms)])
+          (apply-patterns module-op ctx :patterns ({" ".join(roots)}))
+          (let ([port (current-error-port)])
+            (display "apply_ms=" port)
+            (display (- (cpu-ms) start) port)
+            (newline port)
+            (flush-output-port port)))))))
 """)
 # a library that only creates the pattern set, for the creation time (no pass, nothing is applied)
 open(out + "/crest/passes/create.sls", "w").write(f"""#!r6rs
