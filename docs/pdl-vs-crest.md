@@ -611,8 +611,9 @@ followed by its results.
 
 #### 8.1 Method
 
-Every pattern replaces its root op with a `demo.done` op of the same result type. The input is a function with M unregistered ops,
-spread evenly over the patterns, and every op is rewritten once. The examples in the scenarios are the files the benchmark
+Every pattern replaces its root op with a `demo.done` op of the same result type. N is the number of patterns, and `Pj`, for
+j = 0 ... N-1, is the pattern with index j. The input is a function with M unregistered ops, spread evenly over the patterns, and every
+op is rewritten once. The examples in the scenarios are the files the benchmark
 generates for N = 3 and M = 6.
 
 - **Time** is CPU time (user plus system), because the machine may be loaded by other work. Median of 5 runs.
@@ -695,7 +696,7 @@ patterns are used.
 
 #### 8.3 Scenario 1: N patterns on N different root ops
 
-Pattern `Pk` has root op `demo.opk`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
+Pattern `Pj` has root op `demo.opj`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
 which matches at once, so the scenario measures the fixed cost of finding, matching and rewriting, and whether it grows with N.
 
 ```pdll
@@ -740,7 +741,7 @@ PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 4
 
 #### 8.4 Scenario 2: N patterns on one root op, told apart by an attribute
 
-All patterns have root op `demo.root`. Pattern `Pk` matches only when the attribute `k` is `k`, and the input ops carry `k = 0 ... N-1`
+All patterns have root op `demo.root`. Pattern `Pj` matches only when the attribute `k` of the op is `j`, and the input ops carry `k = 0 ... N-1`
 in turn. Each op matches one pattern, and which one is decided by a value, not by the op name, so the scenario measures the cost of a
 pattern that is tried and fails.
 
