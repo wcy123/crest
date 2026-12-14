@@ -629,9 +629,11 @@ generates for N = 3 and M = 6.
 
 #### 8.2 Scenario 0: no pattern (the baseline of the creation time)
 
-No pattern at all: the pattern set is empty, the input has no op, and nothing is matched or rewritten. Scenario 0 does not create
-a pattern. It is the baseline that is subtracted to get the creation time of scenarios 1 and 2: what each program costs before it
-has a pattern to create.
+**What it is.** The program runs with an empty pattern set on an input with no op. Nothing is created, matched or rewritten.
+
+**Why.** The creation time of N patterns is the CPU time of the process with N patterns minus the CPU time of the process with none.
+Scenario 0 is the "with none" term. It holds what a program pays before it has any pattern: the process start and, for CREST, the
+start of the Scheme interpreter.
 
 ```pdll
 // PDLL
@@ -652,12 +654,16 @@ func.func @f() {
 
 **Results.** CPU time of the whole process, in milliseconds:
 
-| PDL host | `crest-opt` |
+| What runs | CPU time |
 |---|---|
-| 3.3 | 103 |
+| PDL host, empty pattern set (scenario 0) | 3.3 |
+| `crest-opt` with no pass | 6 |
+| `scheme-mlir` with an empty script (starts the Scheme interpreter and nothing else) | 99 |
+| `crest-opt` with the empty pattern set (scenario 0) | 103 |
 
-`crest-opt` without a pass takes 5.8 ms. With a pass it starts the Scheme interpreter and loads the pass library, which is the other
-97 ms. PDL has no such step: its interpreter is part of MLIR.
+The difference between the two baselines is the Scheme interpreter. `crest-opt` without a pass does not start it (6 ms). Starting it
+costs about 93 ms (99 - 6), and the empty pass adds about 4 ms (103 - 99). PDL has no such step, because its interpreter is part of
+MLIR. This cost does not depend on N, and it is not in the creation times below, because it is subtracted.
 
 #### 8.3 Scenario 1: N patterns on N different root ops
 
