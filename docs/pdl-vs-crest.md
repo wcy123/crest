@@ -600,9 +600,10 @@ very robust and modern toolset ... including code completion, signature help". T
 PDL merges the matchers of all its patterns into one tree. CREST makes one native pattern for each `define-rewrite-pattern`, and MLIR
 finds the native patterns of an op by the op's name. The benchmark measures two costs as the number of patterns N grows:
 
-- **Creation time:** the time to create the N patterns, before the first op. For PDL that is parsing the PDL IR text, converting it to
-  bytecode and registering it. For CREST it is loading the pattern library and creating the pattern set, either from the `.sls`
-  source or from the boot file of the executable.
+- **Creation time:** the time to create the N patterns, before the first op. It does not include the start of the interpreter or the
+  loading of the boot file. For PDL that is parsing the PDL IR text, converting it to bytecode and registering it. For CREST it is
+  creating the pattern set, after the library is available: from the `.sls` source, where making the library available means
+  expanding and compiling it, or from the boot file of the executable, where the library is already compiled.
 - **Per-op time:** the time to match and rewrite one op.
 
 Three scenarios are measured: scenario 0 for the creation time, scenarios 1 and 2 for the per-op time. Each scenario below is
@@ -621,9 +622,10 @@ generates for N = 3 and M = 6.
   - **CREST from source:** the library is read from a `.sls` file. Measured inside one Scheme program, from before the library is
     loaded (macro expansion and compilation) until the pattern set is created.
   - **CREST from the boot file:** the library is compiled into the boot image of the executable when the executable is built, so
-    macro expansion and compilation are not in the time. At run time there is no `.sls` file (the benchmark moves the source away) and
-    `CREST_PATH` is empty. The benchmark rebuilds the boot image for each N and takes the CPU time of the process with the N patterns
-    embedded, minus the same process without them, plus the creation of the pattern set inside the running program.
+    macro expansion and compilation are not in the time. At run time there is no `.sls` file (the benchmark moves the source away)
+    and `CREST_PATH` is empty. Measured inside the running program: the creation of the pattern set. Loading the boot file is part of
+    the start of the process and is not in it; for information the benchmark also reports how much the embedded patterns add to the
+    process start.
 - **Per-op time** (scenarios 1 and 2) is the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. For PDL the time is measured
   inside the host program, around `applyPatternsGreedily`. For CREST it is the CPU time of the whole host process (a program of a
   boot-mode build, `CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other build) that runs a Scheme pass calling
@@ -657,9 +659,9 @@ patterns.add(PDLPatternModule(std::move(pdlModule)));                           
 FrozenRewritePatternSet frozen(std::move(patterns));                               // convert it to bytecode
 ```
 
-**CREST:** the patterns are in a library, `(passes create)`. From source, loading the library expands and compiles it. From the boot file,
-the library was expanded and compiled when the executable was built, no `.sls` file is read at run time, and loading it is only
-decoding. The program then creates the pattern set, one callable and one registration for each pattern:
+**CREST:** the patterns are in a library, `(passes create)`. From source, making the library available expands and compiles it. From the
+boot file, the library was expanded and compiled when the executable was built, and no `.sls` file is read at run time. In both, the
+program then creates the pattern set, one callable and one registration for each pattern:
 
 ```scheme
 ;; CREST (Scheme)
@@ -673,20 +675,23 @@ decoding. The program then creates the pattern set, one callable and one registr
   (with-RewritePatternSet set (ctx :rewrite-patterns (("demo.op0" P0 1) ("demo.op1" P1 1) ("demo.op2" P2 1))) #t))
 ```
 
-**Results.** CPU time in milliseconds:
+**Results.** Creation time, CPU time in milliseconds:
 
 | N | PDL | CREST: from source | CREST: from the boot file |
 |---|---|---|---|
-| 10 | 1.8 | 36 | 3 |
-| 100 | 8.0 | 732 | 16 |
-| 400 | 26.1 | 5255 | 59 |
+| 10 | 1.8 | 36 | 0.0 |
+| 100 | 8.0 | 732 | 0.2 |
+| 400 | 26.1 | 5255 | 1.0 |
 
 - **From source** takes about 13 ms for each pattern, and almost all of it is macro expansion: for 400 patterns expansion alone takes
   5329 ms of 5340 ms. It is paid at every run.
-- **From the boot file** has no macro expansion at run time, because it was done when the executable was built. The 59 ms for 400
-  patterns is decoding the library when the process starts (58 ms) plus creating the pattern set (1 ms). The boot image grows by
-  740 KB, about 1.8 KB for each pattern.
+- **From the boot file** has no macro expansion at run time, because it was done when the executable was built, and the creation of
+  the pattern set is 1 ms for 400 patterns.
 - **PDL** parses and converts its IR text at run time: 26 ms for 400 patterns.
+
+Not in the creation time: the embedded patterns make the boot image 740 KB larger (about 1.8 KB for each pattern) and add 3, 16 and 58
+ms to the start of the process for N = 10, 100 and 400. That is the cost of loading the boot file, and it is paid whether or not the
+patterns are used.
 
 #### 8.3 Scenario 1: N patterns on N different root ops
 
@@ -789,9 +794,9 @@ costs (61.1 - 5.0) / 49.5 = 1.1 µs at N = 100 and (279.9 - 5.7) / 199.5 = 1.4 �
 #### 8.5 Limits
 
 The patterns are small and alike in shape; the ops are unregistered, in one input, on one machine, which was loaded by other work
-(CPU time was used for that reason). The creation time from the boot file is a difference between two processes, with about 6 ms of
-spread between runs. The per-op times are measured by different programs, so the growth with N is comparable and the numbers across
-columns less so. The CREST times are for a boot-mode build.
+(CPU time was used for that reason). The added process start of the embedded patterns is a difference between two processes, with about
+6 ms of spread between runs. The per-op times are measured by different programs, so the growth with N is comparable and the numbers
+across columns less so. The CREST times are for a boot-mode build.
 
 ### 9. Dependencies and fit with MLIR
 
@@ -825,7 +830,7 @@ columns less so. The CREST times are for a boot-mode build.
 | Editor | `mlir-pdll-lsp-server` (7.4) | none (7.4) |
 | Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 280 µs per op at N = 400, about 1.4 µs for each failed attempt (8) |
 | Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 5.7 µs per op at N = 400 (8) |
-| Creating 400 patterns | 26 ms at run time (8) | from the boot file: 59 ms at every process start; from source: 5.3 s, almost all macro expansion (8) |
+| Creating 400 patterns | 26 ms at run time (8) | from the boot file: 1 ms; from source: 5.3 s, almost all macro expansion (8) |
 | Dependencies | MLIR only, with the PDL interpreter inside it (9) | Chez Scheme and a binding layer (9) |
 | Change to MLIR | PDL code in the pattern classes (9) | none (9) |
 

@@ -41,9 +41,10 @@ measurement is the median of 5 runs.
   library `(passes create)` (macro expansion and compilation) plus the creation of the pattern set, with an empty cache directory.
   `expand.ss` times the macro expansion of the 400-pattern library alone.
 - **CREST from the boot file** (`embedded.py`): the pattern library is compiled into the boot image of the executable. For each N the
-  script rebuilds the boot image of `$CREST_BUILD_DIR` with the library embedded (`CREST_BOOT_SOURCE_DIRS` and `CREST_BOOT_ROOTS`),
-  measures the CPU time of the process start (an empty script) against the build without the library, and the creation of the
-  pattern set inside the program (`embedded.ss`). The measured executable reads no `.sls` file: the script moves the source away and
+  script rebuilds the boot image of `$CREST_BUILD_DIR` with the library embedded (`CREST_BOOT_SOURCE_DIRS` and `CREST_BOOT_ROOTS`)
+  and measures the creation of the pattern set inside the program (`embedded.ss`), which is the creation time. For information it
+  also measures how much the embedded patterns add to the CPU time of the process start (an empty script), against the build
+  without the library; that is the loading of the boot file, not creation. The measured executable reads no `.sls` file: the script moves the source away and
   `CREST_PATH` is empty. It restores the build at the end, and it refuses a build that already has
   `CREST_BOOT_ROOTS`. `SKIP_EMBEDDED=1 ./reproduce.sh` skips this step and leaves the build alone.
 
