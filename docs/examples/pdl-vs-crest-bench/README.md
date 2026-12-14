@@ -21,7 +21,7 @@ the expected one.
 
 ## What is run
 
-The scenarios, with the files generated for N = 3 and their results, are explained in sections 8.2 to 8.4 of
+The scenarios, with the files generated for N = 3 and their results, are explained in sections 8.1 to 8.3 of
 [the note](../../pdl-vs-crest.md#8-performance-with-many-patterns-measured).
 
 | Scenario | Patterns | Root ops |
