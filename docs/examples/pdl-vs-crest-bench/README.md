@@ -1,6 +1,6 @@
 # PDL and CREST: many-pattern benchmark
 
-Produces the two tables of [pdl-vs-crest.md](../../pdl-vs-crest.md#8-performance-with-many-patterns-measured).
+Produces the tables of [pdl-vs-crest.md](../../pdl-vs-crest.md#8-performance-with-many-patterns-measured).
 
 ## Requirements
 
@@ -16,7 +16,7 @@ LLVM_INSTALL=<llvm install> CREST_BUILD_DIR=<crest build> ./reproduce.sh
 ```
 
 `reproduce.sh` builds the PDL host program in `$WORK` (a temporary directory unless `WORK` is set), runs all cases, and prints the
-two tables as Markdown. It took 3 minutes on the reference machine. It stops with an error if either system rewrites a number of ops other than
+two tables as Markdown. It took 4.6 minutes on the reference machine. It stops with an error if either system rewrites a number of ops other than
 the expected one.
 
 ## What is run
@@ -33,13 +33,19 @@ The scenarios, with the files generated for N = 3 and their results, are explain
 All times are CPU time of the process (user plus system), not wall time, so that other work on the machine does not matter. Each
 measurement is the median of 5 runs.
 
-**Creation time** of the N patterns (scenario 0) is measured inside each running program:
+**Creation time** of the N patterns (scenario 0):
 
-- **PDL:** `pdlbench` (built from `pdlbench.cpp`) prints `create_ms`: the parse of the PDL IR text of the patterns plus the conversion
-  to bytecode and the registration. The parse of the input is not in it.
-- **CREST:** `create.ss` runs in `scheme-mlir` and prints `create_ms`: the load of the library `(passes create)` plus the creation of
-  the pattern set. It is run with an empty cache directory (the library is expanded and compiled from source, which is what CREST does
-  by itself) and with a cache directory in which the library was compiled once beforehand (`compile-imported-libraries`).
+- **PDL:** `pdlbench` (built from `pdlbench.cpp`) prints `create_ms`, measured inside the program: the parse of the PDL IR text of
+  the patterns plus the registration and the conversion to bytecode. The parse of the input is not in it.
+- **CREST, as deployed** (`embedded.py`): the pattern library is compiled into the boot image of the executable. For each N the script
+  rebuilds the boot image of `$CREST_BUILD_DIR` with the library embedded (`CREST_BOOT_SOURCE_DIRS` and `CREST_BOOT_ROOTS`), measures
+  the CPU time of the process start (an empty script) against the build without the library, and the creation of the pattern set
+  inside the program (`embedded.ss`). It restores the build at the end, and it refuses a build that already has `CREST_BOOT_ROOTS`.
+  `SKIP_EMBEDDED=1 ./reproduce.sh` skips this step and leaves the build alone.
+- **CREST, development mode** (`create.ss`): runs in `scheme-mlir` and prints `create_ms`, measured inside the program: the load of
+  the library `(passes create)` plus the creation of the pattern set, with an empty cache directory (the library is expanded and
+  compiled from source) and with a cache directory in which the library was compiled once beforehand (`compile-imported-libraries`).
+  `expand.ss` times the macro expansion of the 400-pattern library alone.
 
 **Per-op time** (scenarios 1 and 2) is the slope of the time between M = 2000 and M = 20000 ops:
 

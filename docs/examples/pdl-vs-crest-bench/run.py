@@ -74,6 +74,14 @@ def crest_apply(inp, lib, cache, want):
     return statistics.median(times)
 
 
+def crest_expansion(lib):
+    """Returns the CPU time of the macro expansion of the library alone, and of expansion plus compilation (see expand.ss), in ms."""
+    env = dict(os.environ, CREST_PATH=lib + ":" + SCHEME_DIR)
+    _, r = cpu_run([SCHEME_MLIR, HERE + "/expand.ss", lib + "/passes/create.sls"], env)
+    m = re.search(r"expand_ms=([\d.]+) eval_ms=([\d.]+)", r.stdout)
+    return float(m.group(1)), float(m.group(2))
+
+
 def case(scenario, n):
     """Returns the creation time of PDL and of CREST (from source and precompiled), in ms, and the per-op time of
     PDL and of CREST (precompiled library), in microseconds."""
@@ -95,7 +103,8 @@ def case(scenario, n):
         cpu[m] = crest_apply(dirs[m] + "/in.mlir", lib, cache, m)
         print(f"  scenario {scenario} N={n:3d} M={m:5d}: PDL apply {apply[m]:7.1f} ms; CREST host {cpu[m]:8.1f} ms", flush=True)
     lo, hi = SIZES
-    return {"pdl_create": pdl_create, "source": from_source, "precompiled": precompiled,
+    expansion = crest_expansion(lib) if scenario == 1 and n == 400 else None
+    return {"pdl_create": pdl_create, "source": from_source, "precompiled": precompiled, "expansion": expansion,
             "pdl_op": 1000 * (apply[hi] - apply[lo]) / (hi - lo), "crest_op": 1000 * (cpu[hi] - cpu[lo]) / (hi - lo)}
 
 
@@ -116,6 +125,8 @@ def main():
     print("| N | PDL | CREST: from source | CREST: precompiled |\n|---|---|---|---|")
     for n, c in s1.items():
         print(f"| {n} | {c['pdl_create']:.1f} | {c['source']:.0f} | {c['precompiled']:.1f} |")
+    expand_ms, eval_ms = s1[400]["expansion"]
+    print(f"\nFrom source, N = 400: macro expansion alone {expand_ms:.0f} ms; expansion, compilation and definition {eval_ms:.0f} ms")
 
 
 main()

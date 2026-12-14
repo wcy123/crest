@@ -48,6 +48,31 @@ open(out + "/crest/passes/create.sls", "w").write(f"""#!r6rs
   (define (create-patterns ctx)
     (with-RewritePatternSet set (ctx :rewrite-patterns ({" ".join(roots)})) #t)))
 """)
+# the same patterns as a library for the boot image: it creates its own context, and returns the CPU time of the creation
+os.makedirs(out + "/embedded/passes", exist_ok=True)
+open(out + "/embedded/passes/create.sls", "w").write(f"""#!r6rs
+(library (passes create)
+  (export create-patterns-ms)
+  (import (except (rnrs) =) (rename (only (rnrs) =) (= num=)) (crest)
+          (only (mlir IR Value) mlir::Value::getType)
+          (only (mlir IR BuiltinAttributes) mlir::IntegerAttr::getValue)
+          (only (mlir IR PatternMatch) with-RewritePatternSet)
+          (only (mlir IR DialectRegistry) with-DialectRegistry with-MLIRContext)
+          (only (mlir IR MLIRContext) with-current-MLIRContext)
+          (only (crest support with) with*)
+          (only (chezscheme) current-time time-second time-nanosecond))
+{chr(10).join(sls)}
+  (define (cpu-ms)
+    (let ([t (current-time 'time-process)])
+      (+ (* 1000.0 (time-second t)) (/ (time-nanosecond t) 1e6))))
+  (define (create-patterns-ms)
+    (with* ((with-DialectRegistry registry ())
+            (with-MLIRContext ctx (registry)))
+      (with-current-MLIRContext ctx
+        (let ([start (cpu-ms)])
+          (with-RewritePatternSet set (ctx :rewrite-patterns ({" ".join(roots)})) #t)
+          (- (cpu-ms) start))))))
+""")
 ops = []
 for i in range(M):
     k = i % N

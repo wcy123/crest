@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the PDL host and runs every case of the benchmark. Prints the two tables of docs/pdl-vs-crest.md.
-# usage: LLVM_INSTALL=<llvm install> CREST_BUILD_DIR=<crest build> [WORK=<scratch dir>] ./reproduce.sh
+# usage: LLVM_INSTALL=<llvm install> CREST_BUILD_DIR=<crest build> [WORK=<scratch dir>] [SKIP_EMBEDDED=1] ./reproduce.sh
+# embedded.py rebuilds the boot image of CREST_BUILD_DIR three times and restores it; SKIP_EMBEDDED=1 leaves the build alone.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 : "${LLVM_INSTALL:?set LLVM_INSTALL to an LLVM install with MLIR and bin/mlir-pdll}"
@@ -14,3 +15,4 @@ cmake -S "$here" -B "$WORK/pdlbench-build" -DMLIR_DIR="$LLVM_INSTALL/lib/cmake/m
 cmake --build "$WORK/pdlbench-build" > "$WORK/build.log" 2>&1
 export WORK LLVM_INSTALL CREST_BUILD_DIR PDLBENCH="$WORK/pdlbench-build/pdlbench"
 python3 "$here/run.py"
+if [ -z "${SKIP_EMBEDDED:-}" ]; then python3 "$here/embedded.py"; fi
