@@ -654,16 +654,13 @@ func.func @f() {
 
 **Results.** CPU time of the whole process, in milliseconds:
 
-| What runs | CPU time |
+| PDL | CREST |
 |---|---|
-| PDL host, empty pattern set (scenario 0) | 3.3 |
-| `crest-opt` with no pass | 6 |
-| `scheme-mlir` with an empty script (starts the Scheme interpreter and nothing else) | 99 |
-| `crest-opt` with the empty pattern set (scenario 0) | 103 |
+| 3.3 | 103 |
 
-The difference between the two baselines is the Scheme interpreter. `crest-opt` without a pass does not start it (6 ms). Starting it
-costs about 93 ms (99 - 6), and the empty pass adds about 4 ms (103 - 99). PDL has no such step, because its interpreter is part of
-MLIR. This cost does not depend on N, and it is not in the creation times below, because it is subtracted.
+Almost all of CREST's baseline is the start of the Scheme interpreter: `crest-opt` without a pass takes 6 ms, and the interpreter
+starts when a pass runs. PDL has no such step, because its interpreter is part of MLIR. This cost does not depend on N, and it is
+not in the creation times below, because it is subtracted.
 
 #### 8.3 Scenario 1: N patterns on N different root ops
 
