@@ -604,7 +604,8 @@ finds the native patterns of an op by the op's name. The benchmark measures two 
   bytecode and registering it. For CREST it is loading the pattern library and creating the pattern set.
 - **Per-op time:** the time to match and rewrite one op.
 
-Two scenarios are measured. Each scenario below is followed by its results.
+Three scenarios are measured: scenario 0 for the creation time, scenarios 1 and 2 for the per-op time. Each scenario below is
+followed by its results.
 
 #### 8.1 Method
 
@@ -613,14 +614,14 @@ spread evenly over the patterns, and every op is rewritten once. The examples in
 generates for N = 3 and M = 6.
 
 - **Time** is CPU time (user plus system), because the machine may be loaded by other work. Median of 5 runs.
-- **Creation time** is measured inside each running program, so the start of the program is not in it.
+- **Creation time** (scenario 0) is measured inside each running program, so the start of the program is not in it.
   - **PDL:** from before the PDL IR text of the patterns is parsed until the pattern set is converted to bytecode and registered. The
     parse of the input is not in it.
   - **CREST:** from before the pattern library is loaded until the pattern set is created (one callable and one registration for each
     pattern), in one Scheme program. It is given from source, which is what CREST does by itself, and precompiled: the library
     compiled once, ahead of time, into a cache directory (`CREST_SCHEME_BINARY_DIR`). The start of CREST's Scheme interpreter is not
     in it.
-- **Per-op time** is the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. For PDL the time is measured
+- **Per-op time** (scenarios 1 and 2) is the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. For PDL the time is measured
   inside the host program, around `applyPatternsGreedily`. For CREST it is the CPU time of the whole host process (a program of a
   boot-mode build, `CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other build) that runs a Scheme pass calling
   `apply-patterns`, with the library precompiled so that loading it adds no noise.
@@ -628,7 +629,45 @@ generates for N = 3 and M = 6.
   `applyPatternsGreedily`.
 - **Check:** every run rewrote all M ops in both systems (the program checks the count).
 
-#### 8.2 Scenario 1: N patterns on N different root ops
+#### 8.2 Scenario 0: create N patterns, apply none
+
+The N patterns are created and nothing is applied: no op is matched or rewritten, so only the creation time is measured. The
+patterns are those of scenario 1 (section 8.3), because creating them does not depend on how they are told apart.
+
+**PDL:** the generated code parses the PDL IR text of the patterns, registers it and converts it to bytecode. This is what is timed (the
+host program of the benchmark does it, shortened here):
+
+```cpp
+// C++
+OwningOpRef<ModuleOp> pdlModule = parseSourceFile<ModuleOp>(patternFile, &ctx);   // parse the PDL IR text
+RewritePatternSet patterns(&ctx);
+patterns.add(PDLPatternModule(std::move(pdlModule)));                              // register it
+FrozenRewritePatternSet frozen(std::move(patterns));                               // convert it to bytecode
+```
+
+**CREST:** the pattern library is loaded, then the pattern set is created, one callable and one registration for each pattern. This is
+what is timed, for N = 3:
+
+```scheme
+;; CREST (Scheme)
+(eval '(import (passes create)))        ; load the library: expand and compile it, or read the compiled file
+(define (create-patterns ctx)           ; in the library
+  (with-RewritePatternSet set (ctx :rewrite-patterns (("demo.op0" P0 1) ("demo.op1" P1 1) ("demo.op2" P2 1))) #t))
+```
+
+**Results.** Time to create the N patterns, in milliseconds:
+
+| N | PDL | CREST: from source | CREST: precompiled |
+|---|---|---|---|
+| 10 | 2.0 | 37 | 3.3 |
+| 100 | 8.3 | 734 | 10.9 |
+| 400 | 24.2 | 5259 | 43.4 |
+
+PDL creates 400 patterns in 24 ms: the parse of the PDL IR text, the registration and the conversion to bytecode. The C++ build and
+`mlir-pdll` are not in it. CREST from source takes about 13 ms for each pattern: CREST does not write a compiled library by itself,
+so the library is expanded and compiled at every run. With the library compiled once beforehand, creating 400 patterns takes 43 ms.
+
+#### 8.3 Scenario 1: N patterns on N different root ops
 
 Pattern `Pk` has root op `demo.opk`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
 which matches at once, so the scenario measures the fixed cost of finding, matching and rewriting, and whether it grows with N.
@@ -663,9 +702,7 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 - **Both systems** find the pattern by the op's name: PDL in its combined matcher, CREST in MLIR's table of patterns keyed by root op
   name. Scenario 1 is therefore the baseline for scenario 2: the cost of an op whose pattern is found at once.
 
-##### 8.2.1 Per-op time
-
-Time to match and rewrite one op, in microseconds:
+**Results.** Time to match and rewrite one op, in microseconds:
 
 | N | PDL | CREST |
 |---|---|---|
@@ -675,22 +712,7 @@ Time to match and rewrite one op, in microseconds:
 
 PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 4.4 to 5.9 µs.
 
-##### 8.2.2 Creation time
-
-Time to create the N patterns, in milliseconds. It does not depend on how the patterns are told apart, so it is measured in this
-scenario only:
-
-| N | PDL | CREST: from source | CREST: precompiled |
-|---|---|---|---|
-| 10 | 2.0 | 37 | 3.3 |
-| 100 | 8.3 | 734 | 10.9 |
-| 400 | 24.2 | 5259 | 43.4 |
-
-PDL creates 400 patterns in 24 ms: the parse of the PDL IR text, the conversion to bytecode and the registration. The C++ build and
-`mlir-pdll` are not in it. CREST from source takes about 13 ms for each pattern: CREST does not write a compiled library by itself,
-so the library is expanded and compiled at every run. With the library compiled once beforehand, creating 400 patterns takes 43 ms.
-
-#### 8.3 Scenario 2: N patterns on one root op, told apart by an attribute
+#### 8.4 Scenario 2: N patterns on one root op, told apart by an attribute
 
 All patterns have root op `demo.root`. Pattern `Pk` matches only when the attribute `k` is `k`, and the input ops carry `k = 0 ... N-1`
 in turn. Each op matches one pattern, and which one is decided by a value, not by the op name, so the scenario measures the cost of a
@@ -732,9 +754,7 @@ Pattern P2 => replace op<demo.root> {k = attr<"2 : i64">} -> (t: Type) with op<d
 
 The per-op time of scenario 2 is therefore the fixed cost of scenario 1 plus (N - 1) / 2 failed attempts.
 
-##### 8.3.1 Per-op time
-
-Time to match and rewrite one op, in microseconds:
+**Results.** Time to match and rewrite one op, in microseconds:
 
 | N | PDL | CREST |
 |---|---|---|
@@ -745,7 +765,7 @@ Time to match and rewrite one op, in microseconds:
 PDL stays at 0.9 µs or less. CREST grows with N because of the failed attempts. Taking scenario 1 as the fixed cost, a failed attempt
 costs (60.3 - 4.9) / 49.5 = 1.1 µs at N = 100 and (279.2 - 5.9) / 199.5 = 1.4 µs at N = 400.
 
-#### 8.4 Limits
+#### 8.5 Limits
 
 The patterns are small and alike in shape; the ops are unregistered, in one input, on one machine, which was loaded by other work
 (CPU time was used for that reason). The creation time of each system is measured inside the running program. The per-op times are

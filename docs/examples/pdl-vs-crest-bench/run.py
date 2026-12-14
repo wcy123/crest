@@ -112,7 +112,7 @@ def main():
     for name, s in (("Scenario 1 (different root ops)", s1), ("Scenario 2 (one root op)", s2)):
         for i, n in enumerate(s):
             print(f"| {name if i == 0 else ''} | {n} | {s[n]['pdl_op']:.1f} | {s[n]['crest_op']:.1f} |")
-    print("\nCreation time of the N patterns, in milliseconds (scenario 1)\n")
+    print("\nScenario 0, creation time of the N patterns, in milliseconds\n")
     print("| N | PDL | CREST: from source | CREST: precompiled |\n|---|---|---|---|")
     for n, c in s1.items():
         print(f"| {n} | {c['pdl_create']:.1f} | {c['source']:.0f} | {c['precompiled']:.1f} |")

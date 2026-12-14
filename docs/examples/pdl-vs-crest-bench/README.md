@@ -21,18 +21,19 @@ the expected one.
 
 ## What is run
 
-The scenarios, with the files generated for N = 3 and their results, are explained in sections 8.2 and 8.3 of
+The scenarios, with the files generated for N = 3 and their results, are explained in sections 8.2 to 8.4 of
 [the note](../../pdl-vs-crest.md#8-performance-with-many-patterns-measured).
 
 | Scenario | Patterns | Root ops |
 |---|---|---|
+| 0 | N, created and not applied (the patterns of scenario 1) | none |
 | 1 | N | N different ops, one pattern each |
 | 2 | N | one op, told apart by an attribute value `k = 0 ... N-1` |
 
 All times are CPU time of the process (user plus system), not wall time, so that other work on the machine does not matter. Each
 measurement is the median of 5 runs.
 
-**Creation time** of the N patterns is measured inside each running program (scenario 1 only):
+**Creation time** of the N patterns (scenario 0) is measured inside each running program:
 
 - **PDL:** `pdlbench` (built from `pdlbench.cpp`) prints `create_ms`: the parse of the PDL IR text of the patterns plus the conversion
   to bytecode and the registration. The parse of the input is not in it.
@@ -40,7 +41,7 @@ measurement is the median of 5 runs.
   the pattern set. It is run with an empty cache directory (the library is expanded and compiled from source, which is what CREST does
   by itself) and with a cache directory in which the library was compiled once beforehand (`compile-imported-libraries`).
 
-**Per-op time** is the slope of the time between M = 2000 and M = 20000 ops:
+**Per-op time** (scenarios 1 and 2) is the slope of the time between M = 2000 and M = 20000 ops:
 
 - **PDL:** `pdlbench` prints `apply_ms`, measured around `applyPatternsGreedily`. `gen.py` writes the patterns as PDLL and
   `mlir-pdll -x=mlir` compiles them to PDL IR.
