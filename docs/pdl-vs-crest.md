@@ -634,10 +634,19 @@ generates for N = 3 and M = 6.
 #### 8.2 Scenario 0: create N patterns, apply none
 
 The N patterns are created and nothing is applied: no op is matched or rewritten, so only the creation time is measured. The
-patterns are those of scenario 1 (section 8.3), because creating them does not depend on how they are told apart.
+patterns are the same as in scenario 1 (section 8.3), shown here for N = 3, because creating them does not depend on how they are
+told apart.
 
-**PDL:** the generated code parses the PDL IR text of the patterns, registers it and converts it to bytecode. This is what is timed (the
-host program of the benchmark does it, shortened here):
+**PDL:** the patterns are written in PDLL. `mlir-pdll` writes them as PDL IR text, which is part of the executable. At run time the
+generated code parses the text, registers it and converts it to bytecode. This is what is timed (the host program of the benchmark
+does it, shortened here):
+
+```pdll
+// PDLL
+Pattern P0 => replace op<demo.op0> -> (t: Type) with op<demo.done> -> (t);
+Pattern P1 => replace op<demo.op1> -> (t: Type) with op<demo.done> -> (t);
+Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
+```
 
 ```cpp
 // C++
@@ -647,13 +656,19 @@ patterns.add(PDLPatternModule(std::move(pdlModule)));                           
 FrozenRewritePatternSet frozen(std::move(patterns));                               // convert it to bytecode
 ```
 
-**CREST:** the pattern library is loaded, and the program creates the pattern set, one callable and one registration for each
-pattern, for N = 3:
+**CREST:** the patterns are in a library, `(passes create)`. It is loaded from its `.sls` source, or from the boot file of the executable,
+where it was compiled when the executable was built. Loading it is what the macro expansion and the compilation belong to. The program
+then creates the pattern set, one callable and one registration for each pattern:
 
 ```scheme
 ;; CREST (Scheme)
-(import (passes create))                ; load the library, from the .sls source or from the boot file
-(define (create-patterns ctx)           ; in the library
+;; the library (passes create): in the .sls source, or compiled into the boot file
+(define-rewrite-pattern (P0 op rewriter)
+  :if-match %out = demo.op0 ()
+  :then-let ([!t (mlir::Value::getType %out)])
+  :rewrite %out :with r = demo.done () -> !t)
+;; P1 and P2 are the same with demo.op1 and demo.op2
+(define (create-patterns ctx)
   (with-RewritePatternSet set (ctx :rewrite-patterns (("demo.op0" P0 1) ("demo.op1" P1 1) ("demo.op2" P2 1))) #t))
 ```
 
