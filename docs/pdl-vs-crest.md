@@ -717,8 +717,18 @@ Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
 - **Both systems** find the pattern by the op's name: PDL in its combined matcher, CREST in MLIR's table of patterns keyed by root op
   name. Scenario 1 is therefore the baseline for scenario 2: the cost of an op whose pattern is found at once.
 
-**How it is measured.** Every pattern replaces its root op with a `demo.done` op of the same result type. The input is a function with M unregistered ops,
-spread evenly over the patterns (M = 6 in the example), and every op is rewritten once. The per-op time is the slope of the CPU time between M = 2000 and M = 20000, so one-time costs drop out.
+**Input.** For a given M, the input is `func.func @f()` whose body is M ops, then `return`. The i-th op, for i = 0 ... M-1, with
+k = i mod N, is
+
+```mlir
+// MLIR generic form
+%v_i = "demo.op<k>"() : () -> i32       // no operand, one result of type i32; <k> is the number k
+```
+
+The dialect `demo` is not registered; the tools run with unregistered dialects allowed. Each of the N root ops occurs M / N times, so every
+op has exactly one candidate pattern, and every op is rewritten once (M = 6 in the example above).
+
+**How it is measured.** Every pattern replaces its root op with a `demo.done` op of the same result type. The per-op time is the slope of the CPU time between M = 2000 and M = 20000, so one-time costs drop out.
 
 - **PDL:** inside a C++ host program, around `applyPatternsGreedily`. The PDLL is compiled with `mlir-pdll -x=mlir` and the host loads
   the PDL IR text.
@@ -779,8 +789,18 @@ Pattern P2 => replace op<demo.root> {k = attr<"2 : i64">} -> (t: Type) with op<d
 
 The per-op time of scenario 2 is therefore the fixed cost of scenario 1 plus (N - 1) / 2 failed attempts.
 
-**How it is measured.** Every pattern replaces its root op with a `demo.done` op of the same result type. The input is a function with M unregistered ops,
-spread evenly over the patterns (M = 6 in the example), and every op is rewritten once. The per-op time is the slope of the CPU time between M = 2000 and M = 20000, so one-time costs drop out.
+**Input.** For a given M, the input is `func.func @f()` whose body is M ops, then `return`. The i-th op, for i = 0 ... M-1, with
+k = i mod N, is
+
+```mlir
+// MLIR generic form
+%v_i = "demo.root"() {k = <k> : i64} : () -> i32       // no operand, one result of type i32; the attribute k is the number k
+```
+
+The dialect `demo` is not registered; the tools run with unregistered dialects allowed. Each value of k occurs M / N times, so every op
+is matched by exactly one pattern, the `Pj` with j = k, and every op is rewritten once (M = 6 in the example above).
+
+**How it is measured.** Every pattern replaces its root op with a `demo.done` op of the same result type. The per-op time is the slope of the CPU time between M = 2000 and M = 20000, so one-time costs drop out.
 
 - **PDL:** inside a C++ host program, around `applyPatternsGreedily`. The PDLL is compiled with `mlir-pdll -x=mlir` and the host loads
   the PDL IR text.
