@@ -33,6 +33,10 @@ The scenarios, with the files generated for N = 3 and their results, are explain
 Each case runs with M = 0, 2000 and 20000 ops in the input, 5 times each, and uses the median. All times are CPU time of the process
 (user plus system), not wall time, so that other work on the machine does not matter.
 
+The note calls the two programs the PDL host and the CREST host. The PDL host is `pdlbench`. The CREST host is `crest-opt` of the
+boot-mode build; it starts its Scheme interpreter only when a pass runs (without a pass it takes about 6 ms of CPU time), which is why
+scenario 0 costs 103 ms.
+
 - **PDL:** `gen.py` writes the patterns as PDLL; `mlir-pdll -x=mlir` compiles them to PDL IR; `pdlbench` (built from
   `pdlbench.cpp`) loads the PDL IR and the input, converts the pattern set and calls `applyPatternsGreedily`. It reports the time of
   the apply, and `run.py` takes the CPU time of the whole process.
