@@ -2,7 +2,8 @@
 # Measures CREST as it is deployed: the pattern library is compiled into the boot image of the executable, so the user has no .sls file.
 # For each N it rebuilds the boot image of CREST_BUILD_DIR with the library of N patterns embedded, measures that executable, and
 # restores the build directory at the end. It needs a boot-mode build that has no extra boot library (CREST_BOOT_ROOTS is empty).
-# All times are CPU time of the process (user plus system).
+# The measured executable has no .sls file to read (the source is moved away) and CREST_PATH is empty: macro expansion and compilation
+# happened when the boot image was built, so they are not in the times. All times are CPU time of the process (user plus system).
 import os, re, resource, shutil, statistics, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +61,7 @@ try:
         rebuild(d + "/embedded", d + "/embedded/passes/create.sls")
         binary = f"{WORK}/scheme-mlir-n{n}"
         shutil.copy(SCHEME_MLIR, binary)
+        shutil.move(d + "/embedded", d + "/embedded.moved")   # the executable must not need the .sls source at run time
         results[n] = measure(binary)
         print(f"  N={n}: process start {results[n][0]:.1f} ms (without patterns {base[0]:.1f}), creation {results[n][1]} ms",
               flush=True)

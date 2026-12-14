@@ -620,9 +620,10 @@ generates for N = 3 and M = 6.
     is registered and converted to bytecode. The parse of the input is not in it.
   - **CREST from source:** the library is read from a `.sls` file. Measured inside one Scheme program, from before the library is
     loaded (macro expansion and compilation) until the pattern set is created.
-  - **CREST from the boot file:** the library is compiled into the boot image of the executable at build time. The benchmark
-    rebuilds the boot image for each N and takes the CPU time of the process with the N patterns embedded, minus the same process
-    without them, plus the creation of the pattern set inside the running program.
+  - **CREST from the boot file:** the library is compiled into the boot image of the executable when the executable is built, so
+    macro expansion and compilation are not in the time. At run time there is no `.sls` file (the benchmark moves the source away) and
+    `CREST_PATH` is empty. The benchmark rebuilds the boot image for each N and takes the CPU time of the process with the N patterns
+    embedded, minus the same process without them, plus the creation of the pattern set inside the running program.
 - **Per-op time** (scenarios 1 and 2) is the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. For PDL the time is measured
   inside the host program, around `applyPatternsGreedily`. For CREST it is the CPU time of the whole host process (a program of a
   boot-mode build, `CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other build) that runs a Scheme pass calling
@@ -656,9 +657,9 @@ patterns.add(PDLPatternModule(std::move(pdlModule)));                           
 FrozenRewritePatternSet frozen(std::move(patterns));                               // convert it to bytecode
 ```
 
-**CREST:** the patterns are in a library, `(passes create)`. It is loaded from its `.sls` source, or from the boot file of the executable,
-where it was compiled when the executable was built. Loading it is what the macro expansion and the compilation belong to. The program
-then creates the pattern set, one callable and one registration for each pattern:
+**CREST:** the patterns are in a library, `(passes create)`. From source, loading the library expands and compiles it. From the boot file,
+the library was expanded and compiled when the executable was built, no `.sls` file is read at run time, and loading it is only
+decoding. The program then creates the pattern set, one callable and one registration for each pattern:
 
 ```scheme
 ;; CREST (Scheme)
