@@ -66,8 +66,8 @@ try:
 finally:
     rebuild("", "")   # restore the build directory
 
-print("\nCREST with the patterns embedded in the boot image, CPU time in milliseconds\n")
-print("| N | added to the start of the process | creating the pattern set | added size of the executable |")
+print("\nCREST from the boot file: the patterns embedded in the boot image of the executable, CPU time in milliseconds\n")
+print("| N | total | added to the start of the process | creating the pattern set |")
 print("|---|---|---|---|")
 for n, (start, created, size) in results.items():
-    print(f"| {n} | {start - base[0]:.0f} | {created:.1f} | {(size - base[2]) // 1024} KB |")
+    print(f"| {n} | {start - base[0] + created:.0f} | {start - base[0]:.0f} | {created:.1f} |")

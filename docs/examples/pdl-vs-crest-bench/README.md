@@ -37,15 +37,14 @@ measurement is the median of 5 runs.
 
 - **PDL:** `pdlbench` (built from `pdlbench.cpp`) prints `create_ms`, measured inside the program: the parse of the PDL IR text of
   the patterns plus the registration and the conversion to bytecode. The parse of the input is not in it.
-- **CREST, as deployed** (`embedded.py`): the pattern library is compiled into the boot image of the executable. For each N the script
-  rebuilds the boot image of `$CREST_BUILD_DIR` with the library embedded (`CREST_BOOT_SOURCE_DIRS` and `CREST_BOOT_ROOTS`), measures
-  the CPU time of the process start (an empty script) against the build without the library, and the creation of the pattern set
-  inside the program (`embedded.ss`). It restores the build at the end, and it refuses a build that already has `CREST_BOOT_ROOTS`.
-  `SKIP_EMBEDDED=1 ./reproduce.sh` skips this step and leaves the build alone.
-- **CREST, development mode** (`create.ss`): runs in `scheme-mlir` and prints `create_ms`, measured inside the program: the load of
-  the library `(passes create)` plus the creation of the pattern set, with an empty cache directory (the library is expanded and
-  compiled from source) and with a cache directory in which the library was compiled once beforehand (`compile-imported-libraries`).
+- **CREST from source** (`create.ss`): runs in `scheme-mlir` and prints `create_ms`, measured inside the program: the load of the
+  library `(passes create)` (macro expansion and compilation) plus the creation of the pattern set, with an empty cache directory.
   `expand.ss` times the macro expansion of the 400-pattern library alone.
+- **CREST from the boot file** (`embedded.py`): the pattern library is compiled into the boot image of the executable. For each N the
+  script rebuilds the boot image of `$CREST_BUILD_DIR` with the library embedded (`CREST_BOOT_SOURCE_DIRS` and `CREST_BOOT_ROOTS`),
+  measures the CPU time of the process start (an empty script) against the build without the library, and the creation of the
+  pattern set inside the program (`embedded.ss`). It restores the build at the end, and it refuses a build that already has
+  `CREST_BOOT_ROOTS`. `SKIP_EMBEDDED=1 ./reproduce.sh` skips this step and leaves the build alone.
 
 **Per-op time** (scenarios 1 and 2) is the slope of the time between M = 2000 and M = 20000 ops:
 

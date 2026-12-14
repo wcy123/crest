@@ -44,12 +44,12 @@ def pdl(d, want):
 
 
 def precompile(lib, cache):
-    """Compiles the pattern libraries once into `cache`, the way a deployment would (Chez compile-imported-libraries)."""
+    """Compiles the pattern library once into `cache` (Chez compile-imported-libraries), for the per-op runs."""
     script = WORK + "/precompile.ss"
     with open(script, "w") as f:
-        f.write("(compile-imported-libraries #t)\n(eval '(import (passes bench)))\n(eval '(import (passes create)))\n")
+        f.write("(compile-imported-libraries #t)\n(eval '(import (passes bench)))\n")
     subprocess.run([SCHEME_MLIR, script], check=True, capture_output=True,
-                   env=dict(os.environ, CREST_PATH=lib + ":" + SCHEME_DIR, CREST_SCHEME_BINARY_DIR=cache))
+                   env=dict(os.environ, CREST_PATH=lib, CREST_SCHEME_BINARY_DIR=cache))
 
 
 def crest_create(lib, cache):
@@ -83,8 +83,8 @@ def crest_expansion(lib):
 
 
 def case(scenario, n):
-    """Returns the creation time of PDL and of CREST (from source and precompiled), in ms, and the per-op time of
-    PDL and of CREST (precompiled library), in microseconds."""
+    """Returns the creation time of PDL and of CREST from source, in ms, and the per-op time of
+    PDL and of CREST (library compiled once beforehand, so that loading it adds no noise), in microseconds."""
     dirs = {}
     for m in SIZES:
         d = f"{WORK}/s{scenario}_n{n}_m{m}"
@@ -95,7 +95,6 @@ def case(scenario, n):
     cache = tempfile.mkdtemp(dir=WORK)
     precompile(lib, cache)
     from_source = crest_create(lib, tempfile.mkdtemp(dir=WORK))
-    precompiled = crest_create(lib, cache)
     pdl_create = None
     apply, cpu = {}, {}
     for m in SIZES:
@@ -104,14 +103,14 @@ def case(scenario, n):
         print(f"  scenario {scenario} N={n:3d} M={m:5d}: PDL apply {apply[m]:7.1f} ms; CREST host {cpu[m]:8.1f} ms", flush=True)
     lo, hi = SIZES
     expansion = crest_expansion(lib) if scenario == 1 and n == 400 else None
-    return {"pdl_create": pdl_create, "source": from_source, "precompiled": precompiled, "expansion": expansion,
+    return {"pdl_create": pdl_create, "source": from_source, "expansion": expansion,
             "pdl_op": 1000 * (apply[hi] - apply[lo]) / (hi - lo), "crest_op": 1000 * (cpu[hi] - cpu[lo]) / (hi - lo)}
 
 
 def main():
     if len(sys.argv) == 3:
         c = case(int(sys.argv[1]), int(sys.argv[2]))
-        print(f"creation: PDL {c['pdl_create']:.1f} ms, CREST from source {c['source']:.0f} ms, precompiled {c['precompiled']:.1f} ms;"
+        print(f"creation: PDL {c['pdl_create']:.1f} ms, CREST from source {c['source']:.0f} ms;"
               f" per op: PDL {c['pdl_op']:.2f} us, CREST {c['crest_op']:.2f} us")
         return
     s1 = {n: case(1, n) for n in (10, 100, 400)}
@@ -122,9 +121,9 @@ def main():
         for i, n in enumerate(s):
             print(f"| {name if i == 0 else ''} | {n} | {s[n]['pdl_op']:.1f} | {s[n]['crest_op']:.1f} |")
     print("\nScenario 0, creation time of the N patterns, in milliseconds\n")
-    print("| N | PDL | CREST: from source | CREST: precompiled |\n|---|---|---|---|")
+    print("| N | PDL | CREST: from source |\n|---|---|---|")
     for n, c in s1.items():
-        print(f"| {n} | {c['pdl_create']:.1f} | {c['source']:.0f} | {c['precompiled']:.1f} |")
+        print(f"| {n} | {c['pdl_create']:.1f} | {c['source']:.0f} |")
     expand_ms, eval_ms = s1[400]["expansion"]
     print(f"\nFrom source, N = 400: macro expansion alone {expand_ms:.0f} ms; expansion, compilation and definition {eval_ms:.0f} ms")
 
