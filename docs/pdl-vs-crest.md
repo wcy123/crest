@@ -38,7 +38,7 @@ Method:
   test programs, with and without `-opt`, the output equals the C++ version.
 - Small PDLL files compiled with `mlir-pdll` of that install, and the same mistakes made in CREST and run with `scheme-mlir`.
   Every output block below was produced by running the program.
-- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns; it reproduces the tables of [section 8](#8-performance-with-many-patterns-measured) with one command.
+- A [benchmark](examples/pdl-vs-crest-bench/README.md) for many patterns, on a boot-mode CREST build; it reproduces the tables of [section 8](#8-performance-with-many-patterns-measured) with one command.
 
 ## Analysis
 
@@ -598,49 +598,237 @@ very robust and modern toolset ... including code completion, signature help". T
 ### 8. Performance with many patterns (measured)
 
 PDL merges the matchers of all its patterns into one tree. CREST makes one native pattern for each `define-rewrite-pattern`, and MLIR
-finds the native patterns of an op by the op's name. The benchmark uses patterns that only replace the op with a `demo.done` op.
+finds the native patterns of an op by the op's name. The benchmark measures two costs as the number of patterns N grows:
 
-- **Scenario 1: N patterns, N different root ops** (`demo.op0` ... `demo.opN`). Each op has one pattern.
-- **Scenario 2: N patterns, one root op `demo.root`**, told apart by an attribute `k = 0 ... N-1`.
-- **Input:** M ops spread evenly over the patterns. Every run rewrote all M ops in both systems (the program checks the count).
-- **PDL:** the PDLL is compiled with `mlir-pdll -x=mlir`; a C++ host program loads the PDL IR, freezes the pattern set and calls
-  `applyPatternsGreedily`. "Freeze" is the time to convert and build the bytecode.
-- **CREST:** `crest-opt` with a pass that calls `apply-patterns`; the time is the whole process, including the start of Scheme and the
-  load of the library.
-- **Per op:** the slope of the time between M = 2000 and M = 20000, so one-time costs drop out. Median of 5 runs.
+- **Creation time:** the time to create the N patterns, before the first op. It does not include the start of the interpreter or the
+  loading of the boot file. For PDL that is parsing the PDL IR text, converting it to bytecode and registering it. For CREST it is
+  creating the pattern set, after the library is available: from the `.sls` source, where making the library available means
+  expanding and compiling it, or from the boot file of the executable, where the library is already compiled.
+- **Per-op time:** the time to match and rewrite one op.
 
-**Time to match and rewrite one op, in microseconds**
+Three scenarios are measured: scenario 0 for the creation time, scenarios 1 and 2 for the per-op time. Each scenario below is complete:
+what it is, the files the benchmark generates for N = 3, how it is measured, and its results. All times are CPU time (user plus
+system), the median of 5 runs, because the machine may be loaded by other work.
 
-| | N | PDL | CREST |
+#### 8.1 Scenario 0: create N patterns, apply none
+
+N is the number of patterns, `Pj` for j = 0 ... N-1. The N patterns are created and nothing is applied: no op is matched or
+rewritten, so only the creation time is measured. The patterns are the same as in scenario 1 (section 8.2), shown here for N = 3, because creating them does not depend on how
+they are told apart.
+
+**PDL:** the patterns are written in PDLL. `mlir-pdll` writes them as PDL IR text, which is part of the executable. At run time the
+generated code parses the text, registers it and converts it to bytecode. This is what is timed (the host program of the benchmark
+does it, shortened here):
+
+```pdll
+// PDLL
+Pattern P0 => replace op<demo.op0> -> (t: Type) with op<demo.done> -> (t);
+Pattern P1 => replace op<demo.op1> -> (t: Type) with op<demo.done> -> (t);
+Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
+```
+
+```cpp
+// C++
+OwningOpRef<ModuleOp> pdlModule = parseSourceFile<ModuleOp>(patternFile, &ctx);   // parse the PDL IR text
+RewritePatternSet patterns(&ctx);
+patterns.add(PDLPatternModule(std::move(pdlModule)));                              // register it
+FrozenRewritePatternSet frozen(std::move(patterns));                               // convert it to bytecode
+```
+
+**CREST:** the patterns are in a library, `(passes create)`. From source, making the library available expands and compiles it. From the
+boot file, the library was expanded and compiled when the executable was built, and no `.sls` file is read at run time. In both, the
+program then creates the pattern set, one callable and one registration for each pattern:
+
+```scheme
+;; CREST (Scheme)
+;; the library (passes create): in the .sls source, or compiled into the boot file
+(define-rewrite-pattern (P0 op rewriter)
+  :if-match %out = demo.op0 ()
+  :then-let ([!t (mlir::Value::getType %out)])
+  :rewrite %out :with r = demo.done () -> !t)
+;; P1 and P2 are the same with demo.op1 and demo.op2
+(define (create-patterns ctx)
+  (with-RewritePatternSet set (ctx :rewrite-patterns (("demo.op0" P0 1) ("demo.op1" P1 1) ("demo.op2" P2 1))) #t))
+```
+
+**How it is measured.** The creation time is the time to create the N patterns, before the first op. It does not include the start of
+the interpreter or the loading of the boot file.
+
+- **PDL:** inside the running host program, from before the PDL IR text of the patterns is parsed until the pattern set is registered and
+  converted to bytecode. The PDLL is compiled with `mlir-pdll -x=mlir`; the parse of the input is not in the time.
+- **CREST from source:** the library is read from a `.sls` file. Inside one Scheme program, from before the library is loaded (macro
+  expansion and compilation) until the pattern set is created.
+- **CREST from the boot file:** the library is compiled into the boot image of the executable when the executable is built, so macro
+  expansion and compilation are not in the time. At run time there is no `.sls` file (the benchmark moves the source away) and
+  `CREST_PATH` is empty. Inside the running program: the creation of the pattern set. Loading the boot file is part of the start of
+  the process and is not in the time; for information the benchmark also reports how much the embedded patterns add to the process
+  start. The CREST build must be a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`); the script refuses any other.
+
+**Results.** Creation time, CPU time in milliseconds:
+
+| N | PDL | CREST: from source | CREST: from the boot file |
 |---|---|---|---|
-| Scenario 1 (different root ops) | 10 | 0.8 | 3.2 |
-| | 100 | 1.0 | 4.5 |
-| | 400 | 1.4 | 6.6 |
-| Scenario 2 (one root op) | 10 | 0.8 | 9.0 |
-| | 100 | 0.9 | 61.5 |
-| | 400 | 0.9 | 290.1 |
+| 10 | 2.1 | 40 | 0.0 |
+| 100 | 7.8 | 785 | 0.2 |
+| 400 | 25.2 | 5320 | 1.0 |
 
-In scenario 1 both grow slowly with N (PDL 0.8 to 1.4 µs, CREST 3.2 to 6.6 µs from N = 10 to N = 400): native patterns are found by the root op's name. In scenario 2 CREST grows with N, about
-0.7 µs for each pattern that is tried and fails, because all N patterns have the same root op and each one is tried in turn. PDL
-stays at 0.9 µs: its matcher tests the op name once, reads the attribute once and picks the pattern with one `switch_attribute`
-(seen in the output of `mlir-opt -convert-pdl-to-pdl-interp`).
+- **From source** takes about 13 ms for each pattern, and almost all of it is macro expansion: for 400 patterns expansion alone takes
+  5562 ms, and expansion, compilation and definition together 5665 ms (the median of three runs, after one untimed expansion). It is
+  paid at every run.
+- **From the boot file** has no macro expansion at run time, because it was done when the executable was built, and the creation of
+  the pattern set is 1 ms for 400 patterns.
+- **PDL** parses and converts its IR text at run time: 25 ms for 400 patterns.
 
-**One-time cost before the first op, in milliseconds (scenario 1, M = 200)**
+Not in the creation time: the embedded patterns make the boot image 740 KB larger (about 1.8 KB for each pattern) and add 3, 16 and 58
+ms to the start of the process for N = 10, 100 and 400. That is the cost of loading the boot file, and it is paid whether or not the
+patterns are used.
 
-| N | PDL: freeze | CREST: whole process |
+#### 8.2 Scenario 1: N patterns on N different root ops
+
+N is the number of patterns, `Pj` for j = 0 ... N-1. Pattern `Pj` has root op `demo.opj`, and the input has ops `demo.op0` ... `demo.opN-1`. Each op has exactly one candidate pattern,
+which matches at once, so the scenario measures the fixed cost of finding, matching and rewriting, and whether it grows with N.
+
+```pdll
+// PDLL
+Pattern P0 => replace op<demo.op0> -> (t: Type) with op<demo.done> -> (t);
+Pattern P1 => replace op<demo.op1> -> (t: Type) with op<demo.done> -> (t);
+Pattern P2 => replace op<demo.op2> -> (t: Type) with op<demo.done> -> (t);
+```
+
+```scheme
+;; CREST (Scheme)
+(define-rewrite-pattern (P0 op rewriter)
+  :if-match %out = demo.op0 ()
+  :then-let ([!t (mlir::Value::getType %out)])
+  :rewrite %out :with r = demo.done () -> !t)
+;; P1 and P2 are the same with demo.op1 and demo.op2
+(apply-patterns module-op ctx :patterns (("demo.op0" P0 1) ("demo.op1" P1 1) ("demo.op2" P2 1)))
+```
+
+```mlir
+// MLIR generic form: the input
+%v0 = "demo.op0"() : () -> i32
+%v1 = "demo.op1"() : () -> i32
+%v2 = "demo.op2"() : () -> i32
+%v3 = "demo.op0"() : () -> i32
+%v4 = "demo.op1"() : () -> i32
+%v5 = "demo.op2"() : () -> i32
+```
+
+- **Both systems** find the pattern by the op's name: PDL in its combined matcher, CREST in MLIR's table of patterns keyed by root op
+  name. Scenario 1 is therefore the baseline for scenario 2: the cost of an op whose pattern is found at once.
+
+**Input.** For a given M, the input is `func.func @f()` whose body is M ops, then `return`. The i-th op, for i = 0 ... M-1, with
+k = i mod N, is
+
+```mlir
+// MLIR generic form
+%v_i = "demo.op<k>"() : () -> i32       // no operand, one result of type i32; <k> is the number k
+```
+
+The dialect `demo` is not registered; the tools run with unregistered dialects allowed. Each of the N root ops occurs M / N times, so every
+op has exactly one candidate pattern, and every op is rewritten once (M = 6 in the example above).
+
+**How it is measured.** Every pattern replaces its root op with a `demo.done` op of the same result type. The per-op time is the slope of the CPU time between M = 2000 and M = 20000, so one-time costs drop out.
+
+- **PDL:** inside a C++ host program, around `applyPatternsGreedily`. The PDLL is compiled with `mlir-pdll -x=mlir` and the host loads
+  the PDL IR text.
+- **CREST:** inside the Scheme pass, around the `apply-patterns` call, which creates the pattern set and calls
+  `applyPatternsGreedily`, the same MLIR call as in the PDL host. Creating the pattern set does not depend on M, so it drops out of
+  the slope. The pass runs in a host program of a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other). The
+  parsing, verifying and printing of the module are not in the time on either side.
+- Every run rewrote all M ops in both systems (the program checks the count).
+
+**Results.** Time to match and rewrite one op, in microseconds:
+
+| N | PDL | CREST |
 |---|---|---|
-| 1 pattern that never matches | 0.2 | 406 |
-| 10 | 0.3 | 442 |
-| 100 | 1.7 | 1062 |
-| 400 | 7.2 | 4863 |
+| 10 | 0.8 | 2.4 |
+| 100 | 1.0 | 3.2 |
+| 400 | 1.4 | 4.0 |
 
-CREST's time has about 0.4 s for the start of the process and the load of one pattern, and about 11 ms for each further pattern. It
-is paid at every run: for 400 patterns, a second run and a run with an empty `CREST_SCHEME_BINARY_DIR` both took 4.9 s, and no
-compiled file was written. The PDL time leaves out the C++ build, `mlir-pdll` and the start of the process.
+PDL grows slowly with N (0.8 to 1.4 µs from N = 10 to N = 400) and CREST from 2.4 to 4.0 µs.
 
-Limits: the patterns are small and alike in shape; the ops are unregistered, in one input, on one machine; the two systems are timed by
-different harnesses, so the growth with N is comparable and the absolute numbers across columns are not; the CREST one-time cost was
-measured in development mode.
+#### 8.3 Scenario 2: N patterns on one root op, told apart by an attribute
+
+N is the number of patterns, `Pj` for j = 0 ... N-1. All patterns have root op `demo.root`. Pattern `Pj` matches only when the attribute `k` of the op is `j`, and the input ops carry `k = 0 ... N-1`
+in turn. Each op matches one pattern, and which one is decided by a value, not by the op name, so the scenario measures the cost of a
+pattern that is tried and fails.
+
+```pdll
+// PDLL
+Pattern P0 => replace op<demo.root> {k = attr<"0 : i64">} -> (t: Type) with op<demo.done> -> (t);
+Pattern P1 => replace op<demo.root> {k = attr<"1 : i64">} -> (t: Type) with op<demo.done> -> (t);
+Pattern P2 => replace op<demo.root> {k = attr<"2 : i64">} -> (t: Type) with op<demo.done> -> (t);
+```
+
+```scheme
+;; CREST (Scheme)
+(define-rewrite-pattern (P0 op rewriter)
+  :if-match %out = demo.root ()
+    :where (num= 0 (mlir::IntegerAttr::getValue (:attr "k")))
+  :then-let ([!t (mlir::Value::getType %out)])
+  :rewrite %out :with r = demo.done () -> !t)
+;; P1 and P2 are the same with 1 and 2
+(apply-patterns module-op ctx :patterns (("demo.root" P0 1) ("demo.root" P1 1) ("demo.root" P2 1)))
+```
+
+```mlir
+// MLIR generic form: the input
+%v0 = "demo.root"() {k = 0 : i64} : () -> i32
+%v1 = "demo.root"() {k = 1 : i64} : () -> i32
+%v2 = "demo.root"() {k = 2 : i64} : () -> i32
+%v3 = "demo.root"() {k = 0 : i64} : () -> i32
+%v4 = "demo.root"() {k = 1 : i64} : () -> i32
+%v5 = "demo.root"() {k = 2 : i64} : () -> i32
+```
+
+- **PDL:** the combined matcher checks the op name once, reads the attribute once, and goes straight to the pattern for that value.
+  The work for an op does not depend on N.
+- **CREST:** the N patterns have the same root op, so MLIR tries them in turn, `P0`, `P1` and so on, until one matches. An op with
+  `k = j` fails `j` patterns before `Pj` matches, so an op sees (N - 1) / 2 failed attempts on average. With `CREST_DEBUG_MATCH=1`,
+  N = 5 and 10 ops gave 20 failed attempts, which is 2 × (0 + 1 + 2 + 3 + 4).
+
+The per-op time of scenario 2 is therefore the fixed cost of scenario 1 plus (N - 1) / 2 failed attempts.
+
+**Input.** For a given M, the input is `func.func @f()` whose body is M ops, then `return`. The i-th op, for i = 0 ... M-1, with
+k = i mod N, is
+
+```mlir
+// MLIR generic form
+%v_i = "demo.root"() {k = <k> : i64} : () -> i32       // no operand, one result of type i32; the attribute k is the number k
+```
+
+The dialect `demo` is not registered; the tools run with unregistered dialects allowed. Each value of k occurs M / N times, so every op
+is matched by exactly one pattern, the `Pj` with j = k, and every op is rewritten once (M = 6 in the example above).
+
+**How it is measured.** Every pattern replaces its root op with a `demo.done` op of the same result type. The per-op time is the slope of the CPU time between M = 2000 and M = 20000, so one-time costs drop out.
+
+- **PDL:** inside a C++ host program, around `applyPatternsGreedily`. The PDLL is compiled with `mlir-pdll -x=mlir` and the host loads
+  the PDL IR text.
+- **CREST:** inside the Scheme pass, around the `apply-patterns` call, which creates the pattern set and calls
+  `applyPatternsGreedily`, the same MLIR call as in the PDL host. Creating the pattern set does not depend on M, so it drops out of
+  the slope. The pass runs in a host program of a boot-mode build (`CREST_EMBED_SCHEME_BOOT=ON`; the script refuses any other). The
+  parsing, verifying and printing of the module are not in the time on either side.
+- Every run rewrote all M ops in both systems (the program checks the count).
+
+**Results.** Time to match and rewrite one op, in microseconds:
+
+| N | PDL | CREST |
+|---|---|---|
+| 10 | 0.9 | 6.8 |
+| 100 | 0.9 | 58.8 |
+| 400 | 0.9 | 278.9 |
+
+PDL stays at 0.9 µs or less. CREST grows with N because of the failed attempts. Taking scenario 1 as the fixed cost, a failed attempt
+costs (58.8 - 3.2) / 49.5 = 1.1 µs at N = 100 and (278.9 - 4.0) / 199.5 = 1.4 µs at N = 400.
+
+#### 8.4 Limits
+
+The patterns are small and alike in shape; the ops are unregistered, in one input, on one machine, which was loaded by other work
+(CPU time was used for that reason). The per-op times of both systems are timed in the running program around the same MLIR call,
+`applyPatternsGreedily`, but in different host programs. The added process start of the embedded patterns is a difference between two
+processes, with about 6 ms of spread between runs. The CREST times are for a boot-mode build.
 
 ### 9. Dependencies and fit with MLIR
 
@@ -672,9 +860,9 @@ measured in development mode.
 | Error locations | `.pdll` line; inside the string for attribute text (7.2) | pattern file line; wrong kind is `invalid foreign-procedure argument` (7.2) |
 | A pattern does not match | silent; matcher readable as IR; interpreter trace needs an assertions build (7.3) | `CREST_DEBUG_MATCH=1` prints the failed check and the op (7.3) |
 | Editor | `mlir-pdll-lsp-server` (7.4) | none (7.4) |
-| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 290 µs per op at N = 400, about 0.7 µs per pattern (8) |
-| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 6.6 µs per op at N = 400 (8) |
-| Start-up with 400 patterns | 7.2 ms freeze (8) | 4.9 s, at every run (8) |
+| Many patterns, one root op | flat per op: 0.9 µs at N = 400 (8) | 279 µs per op at N = 400, about 1.4 µs for each failed attempt (8) |
+| Many patterns, different root ops | 1.4 µs per op at N = 400 (8) | 4.0 µs per op at N = 400 (8) |
+| Creating 400 patterns | 25 ms at run time (8) | from the boot file: 1 ms; from source: 5.3 s, almost all macro expansion (8) |
 | Dependencies | MLIR only, with the PDL interpreter inside it (9) | Chez Scheme and a binding layer (9) |
 | Change to MLIR | PDL code in the pattern classes (9) | none (9) |
 
